@@ -85,6 +85,7 @@ object ModuleContract {
     private const val EXTRA_EXTERNAL_CONTROL_APP_NAME = "external_control_app_name"
     private const val EXTRA_REVISION = "revision"
     private const val EXTRA_RETAINED_CASE_PERCENT = "retained_case_percent"
+    private const val EXTRA_TAKEOVER_IN_PROGRESS = "takeover_in_progress"
     private const val EXTRA_CONSUMER_PROCESS = "consumer_process"
     private const val EXTRA_BRIDGE_STAGE = "bridge_stage"
     private const val EXTRA_BRIDGE_OBSERVED_AT = "bridge_observed_at"
@@ -348,6 +349,7 @@ object ModuleContract {
         )
         putExtra(EXTRA_REVISION, state.revision)
         putExtra(EXTRA_RETAINED_CASE_PERCENT, state.retainedCasePercent ?: -1)
+        putExtra(EXTRA_TAKEOVER_IN_PROGRESS, state.takeoverInProgress)
         putExtra(EXTRA_FEATURE_STATE_ENVELOPE, FeatureStateTransport.encode(state.features))
     }
 
@@ -364,6 +366,7 @@ object ModuleContract {
             features = features,
             revision = getLongExtra(EXTRA_REVISION, 0),
             retainedCasePercent = getIntExtra(EXTRA_RETAINED_CASE_PERCENT, -1).takeIf { it in 0..100 },
+            takeoverInProgress = getBooleanExtra(EXTRA_TAKEOVER_IN_PROGRESS, false),
         )
     }
 

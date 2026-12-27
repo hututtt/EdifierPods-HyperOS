@@ -38,7 +38,7 @@ internal object TestStrings : AppStrings {
                             val item = items.item(j) as Element
                             put(key + "." + item.getAttribute("quantity"), item.textContent)
                         }
-                    } else if (node.getAttribute("translatable") != "false") {
+                    } else {
                         put(key, node.textContent.removeSurrounding("\"").replace("\\n", "\n"))
                     }
                 }
@@ -53,7 +53,11 @@ internal object TestStrings : AppStrings {
     }
 
     override fun text(id: Int, vararg args: Any): String {
-        val template = translations.getValue(language(Locale.getDefault())).getValue(names.getValue(id))
+        // Android falls back to the default (en) table for keys a locale
+        // does not translate (e.g. translatable=false app_name).
+        val table = translations.getValue(language(Locale.getDefault()))
+        val template = table[names.getValue(id)]
+            ?: translations.getValue("en").getValue(names.getValue(id))
         return if (args.isEmpty()) template else template.format(*args)
     }
 
@@ -63,7 +67,7 @@ internal object TestStrings : AppStrings {
         return ((if (count == 1) table["$key.one"] else null) ?: table.getValue("$key.other")).format(count)
     }
 
-    override fun variants(id: Int) = translations.values.map { it.getValue(names.getValue(id)) }.distinct()
+    override fun variants(id: Int) = translations.values.mapNotNull { it[names.getValue(id)] }.distinct()
 }
 
 class LocalizedTextTest {

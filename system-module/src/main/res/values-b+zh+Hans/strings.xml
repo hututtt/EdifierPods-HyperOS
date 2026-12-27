@@ -385,6 +385,9 @@
     <string name="control_yielded_idle">闲置已让出控制</string>
     <string name="control_yielded_idle_detail">本机闲置且未播放，已释放控制给另一台设备；点任意控件或在本机播放即可接管。</string>
     <string name="control_queued_other_device">另一台设备控制中，已排队，接管后生效</string>
+    <string name="control_taking_over">接管中…</string>
+    <string name="control_takeover_done">已接管控制</string>
+    <string name="control_takeover_failed">接管失败，另一台设备仍在控制</string>
     <string name="event_control_occupied">另一台设备占用耳机控制</string>
     <string name="event_control_takeover">已接管耳机控制</string>
     <string name="event_control_queued">控制已排队待接管</string>

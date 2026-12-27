@@ -75,6 +75,10 @@ data class NoiseControlUiModel(
     val selectedMode: NoiseMode?,
     val enabled: Boolean,
     val value: String,
+    /** Other device owns control: modes render as tappable chips that
+     * queue and force-take-over, not as a dead status label. */
+    val queuedOnly: Boolean = false,
+    val takingOver: Boolean = false,
 ) {
     val selectable: Boolean get() = enabled && supportedModes.size > 1
 }
@@ -135,6 +139,8 @@ object DeviceSessionUiProjector {
                 DeviceConnectionUiModel(localizedText(R.string.headset_disconnected), DashboardStatusTone.ERROR, localizedText(R.string.disconnected))
             lifecycle.controlOwnership == ControlOwnership.EXTERNAL_APP ->
                 DeviceConnectionUiModel(localizedText(R.string.waiting_for_to_exit, lifecycle.externalControlApp?.displayName ?: localizedText(R.string.vendor_app)), DashboardStatusTone.WAITING, localizedText(R.string.yielding_control))
+            lifecycle.controlOwnership == ControlOwnership.OTHER_DEVICE && session.state.takeoverInProgress ->
+                DeviceConnectionUiModel(localizedText(R.string.control_taking_over), DashboardStatusTone.WAITING, localizedText(R.string.control_taking_over))
             lifecycle.controlOwnership == ControlOwnership.OTHER_DEVICE ->
                 DeviceConnectionUiModel(localizedText(R.string.control_other_device_detail), DashboardStatusTone.WAITING, localizedText(R.string.control_other_device))
             lifecycle.controlOwnership == ControlOwnership.YIELDED_IDLE ->
@@ -162,14 +168,27 @@ object DeviceSessionUiProjector {
         val adapter = state.adapter ?: return null
         val lifecycle = state.lifecycle
         if (lifecycle.controlOwnership == ControlOwnership.EXTERNAL_APP) return null
-        if (!adapter.capabilities.noiseControl || adapter.supportedNoiseModes.isEmpty()) return null
-        val selected = state.noiseMode?.takeIf { it in adapter.supportedNoiseModes }
-        // Occupied/yielded: cached selection renders and taps queue for
-        // takeover instead of being dead controls.
-        val enabled = state.controlQueuedOnly || lifecycle.operational && (
+        val queuedOnly = state.controlQueuedOnly
+        if (!queuedOnly &&
+            (!adapter.capabilities.noiseControl || adapter.supportedNoiseModes.isEmpty())
+        ) return null
+        // Occupied/yielded: always offer the standard trio as tappable
+        // controls even if the cached capability snapshot is blank or
+        // narrowed; the tap queues and force-takes-over, and the session
+        // re-validates against fresh evidence after takeover.
+        val modes = adapter.supportedNoiseModes.sortedBy(NoiseMode::controlOrder)
+            .takeIf { it.size > 1 }
+            ?: if (queuedOnly) {
+                listOf(NoiseMode.OFF, NoiseMode.ANC, NoiseMode.TRANSPARENCY)
+            } else {
+                adapter.supportedNoiseModes.sortedBy(NoiseMode::controlOrder)
+            }
+        val selected = state.noiseMode?.takeIf { it in modes }
+        val enabled = queuedOnly || lifecycle.operational && (
             !adapter.privateProtocolRequired || lifecycle.privateTransportConnected && lifecycle.protocolReady
         )
         val value = when {
+            state.takeoverInProgress -> localizedText(R.string.control_taking_over)
             state.controlChannelOccupied -> localizedText(R.string.control_other_device)
             state.controlChannelYielded -> localizedText(R.string.control_yielded_idle)
             enabled -> selected?.displayName() ?: localizedText(R.string.not_read)
@@ -181,10 +200,12 @@ object DeviceSessionUiProjector {
             else -> localizedText(R.string.confirming)
         }
         return NoiseControlUiModel(
-            supportedModes = adapter.supportedNoiseModes.sortedBy(NoiseMode::controlOrder),
+            supportedModes = modes,
             selectedMode = selected,
             enabled = enabled,
             value = value,
+            queuedOnly = queuedOnly,
+            takingOver = state.takeoverInProgress,
         )
     }
 

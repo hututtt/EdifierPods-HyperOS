@@ -359,9 +359,13 @@ internal class MiLinkServiceHook : HookContext() {
                 val adapter = adapterFor(device)
                     ?: return@hookBefore
                 if (
-                    !adapter.capabilities.noiseControl ||
-                    requestedMode !in adapter.supportedNoiseModes
+                    !stateFor(device).controlQueuedOnly &&
+                    (!adapter.capabilities.noiseControl ||
+                        requestedMode !in adapter.supportedNoiseModes)
                 ) {
+                    // Occupied by the other device: the tap must still
+                    // reach the session to queue + force-take-over, even
+                    // if the cached capability snapshot is blank/narrowed.
                     result = HEADSET_OPERATION_UNSUPPORTED
                     return@hookBefore
                 }
@@ -555,8 +559,9 @@ internal class MiLinkServiceHook : HookContext() {
                 val adapter = adapterFor(device)
                     ?: return@hookBefore
                 if (
-                    !adapter.capabilities.noiseControl ||
-                    mode !in adapter.supportedNoiseModes
+                    !stateFor(device).controlQueuedOnly &&
+                    (!adapter.capabilities.noiseControl ||
+                        mode !in adapter.supportedNoiseModes)
                 ) {
                     result = HEADSET_OPERATION_UNSUPPORTED
                     return@hookBefore

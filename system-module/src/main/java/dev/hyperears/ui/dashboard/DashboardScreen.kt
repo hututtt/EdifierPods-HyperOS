@@ -198,8 +198,9 @@ private fun MaterialModeControl(
     onSelect: (NoiseMode) -> Unit,
 ) {
     var expanded by rememberSaveable(sessionToken, control.selectable) { mutableStateOf(false) }
-    Box {
+    Column {
         DashboardModeValue(control, inline, style) { expanded = true }
+        if (control.queuedOnly) QueuedNoiseModeChips(control, style, onSelect)
         DropdownMenu(expanded = expanded && control.selectable, onDismissRequest = { expanded = false }) {
             control.supportedModes.forEach { mode ->
                 DropdownMenuItem(

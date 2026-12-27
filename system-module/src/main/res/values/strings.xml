@@ -390,6 +390,9 @@
     <string name="control_yielded_idle">Control yielded while idle</string>
     <string name="control_yielded_idle_detail">Idle with no local playback, so control was released for the other device. Tap a control or play audio here to take over.</string>
     <string name="control_queued_other_device">Other device is controlling the earbuds — queued, will apply after takeover</string>
+    <string name="control_taking_over">Taking over control…</string>
+    <string name="control_takeover_done">Control taken over</string>
+    <string name="control_takeover_failed">Takeover failed — the other device still controls the earbuds</string>
     <string name="event_control_occupied">Other device holds earbud control</string>
     <string name="event_control_takeover">Took over earbud control</string>
     <string name="event_control_queued">Control queued for takeover</string>

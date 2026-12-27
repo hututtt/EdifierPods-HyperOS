@@ -69,6 +69,24 @@ internal object CoexistencePolicy {
     /** Playback/idle/window monitor cadence while a coexistence session is active. */
     const val MONITOR_INTERVAL_MS = 1_000L
 
+    /** Queued intent executes this soon after takeover confirms (was 1.5s;
+     * the holder's armed reclaim can retake inside that gap). Encode retries
+     * cover the ANC dialect not having landed yet. */
+    const val QUEUED_INTENT_SETTLE_MS = 300L
+
+    /** Retry cadence / bound for dispatching a queued intent after takeover. */
+    const val QUEUED_INTENT_RETRY_MS = 400L
+    const val QUEUED_INTENT_MAX_DISPATCH_ATTEMPTS = 8
+
+    /** A dispatched manual intent with no confirming frame for this long
+     * means the peer retook the channel under a stale socket: declare
+     * occupied and force-take-over again instead of losing the intent. */
+    const val INTENT_CONFIRM_TIMEOUT_MS = 2_500L
+
+    /** Tighter initial-query pacing while force-probing, so one attempt
+     * fits the 1s cadence instead of stretching past the yield-window. */
+    const val FORCE_INITIAL_COMMAND_GAP_MS = 50L
+
     fun reprobeDelayMs(consecutiveFailures: Int): Long =
         reprobeDelaysMs[minOf(consecutiveFailures, reprobeDelaysMs.lastIndex).coerceAtLeast(0)]
 
@@ -119,6 +137,34 @@ internal object CoexistencePolicy {
         lastManualControlAtMs: Long,
         manualReclaimArmed: Boolean,
     ): Boolean = !manualOverrideActive(nowMs, lastManualControlAtMs) || !manualReclaimArmed
+
+    /**
+     * While playback suppression runs and nobody here has a pending manual
+     * intent, park instead of re-probing: a restrained re-probe landing in
+     * the holder's yield-window steals control unintentionally, the
+     * holder's armed reclaim then steals it back, and the card flip-flops.
+     * A local tap (force-takeover) or suppression expiry ends the park.
+     */
+    fun shouldParkWhileSuppressed(
+        nowMs: Long,
+        suppressedUntilMs: Long,
+        forceTakeoverUntilMs: Long,
+        hasPendingIntent: Boolean,
+    ): Boolean = playbackSuppressed(nowMs, suppressedUntilMs) &&
+        !forceTakeoverActive(nowMs, forceTakeoverUntilMs) && !hasPendingIntent
+
+    /** An unexpired manual intent keeps force-takeover alive across losses. */
+    fun intentKeepsForcing(nowMs: Long, queuedAtMs: Long?): Boolean =
+        queuedAtMs != null && !queuedIntentExpired(nowMs, queuedAtMs)
+
+    /** Dispatched but unconfirmed and the channel has gone silent. */
+    fun intentConfirmTimedOut(
+        nowMs: Long,
+        dispatchedAtMs: Long,
+        lastFrameAtMs: Long,
+    ): Boolean = dispatchedAtMs != 0L &&
+        nowMs - dispatchedAtMs >= INTENT_CONFIRM_TIMEOUT_MS &&
+        nowMs - lastFrameAtMs >= INTENT_CONFIRM_TIMEOUT_MS
 
     /** Manual holder losing a window force-reclaims once per tap. */
     fun shouldForceReclaim(

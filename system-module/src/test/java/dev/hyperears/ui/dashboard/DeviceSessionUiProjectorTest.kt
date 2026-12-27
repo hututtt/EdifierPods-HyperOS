@@ -172,6 +172,36 @@ class DeviceSessionUiProjectorTest {
     }
 
     @Test
+    fun occupiedStateOffersTappableTrioAndTakingOverLabel() {
+        val occupied = state.copy(
+            adapter = confirmedAdapter.copy(
+                capabilities = EarbudCapabilities(battery = true),
+                supportedNoiseModes = emptySet(),
+            ),
+            lifecycle = DeviceLifecycle(
+                SystemProfileState.CONNECTED,
+                PrivateTransportState.RECOVERING,
+                ProtocolHandshakeState.PENDING,
+                ControlOwnership.OTHER_DEVICE,
+            ),
+        )
+        val control = requireNotNull(project(occupied).noiseControl)
+        assertTrue(control.queuedOnly)
+        assertTrue(control.enabled)
+        assertTrue(control.selectable)
+        assertEquals(
+            listOf(NoiseMode.OFF, NoiseMode.ANC, NoiseMode.TRANSPARENCY),
+            control.supportedModes,
+        )
+        assertEquals("另一台设备控制中", control.value)
+
+        val takingOver = project(occupied.copy(takeoverInProgress = true))
+        assertEquals("接管中…", requireNotNull(takingOver.noiseControl).value)
+        assertEquals("接管中…", takingOver.connection.text)
+        assertTrue(requireNotNull(takingOver.noiseControl).takingOver)
+    }
+
+    @Test
     fun moduleOwnershipDoesNotMakeARecoveringChannelUsable() {
         val recovering = state.copy(lifecycle = state.lifecycle.copy(privateTransport = PrivateTransportState.RECOVERING))
         val card = project(recovering)
@@ -194,7 +224,7 @@ class DeviceSessionUiProjectorTest {
     fun transportReadyProtocolsDoNotRequireAHandshakeEvent() {
         val card = project(state.copy(lifecycle = state.lifecycle.copy(protocolHandshake = ProtocolHandshakeState.NOT_REQUIRED)))
         assertTrue(requireNotNull(card.noiseControl).enabled)
-        assertEquals("HyperEars 接管中", card.connection.text)
+        assertEquals("EdifierPods 接管中", card.connection.text)
     }
 
     @Test
@@ -227,7 +257,7 @@ class DeviceSessionUiProjectorTest {
         val card = project(state.copy(adapter = confirmedAdapter.copy(
             transportKinds = setOf(TransportKind.GATT, TransportKind.RFCOMM),
         )))
-        assertEquals("HyperEars 接管中", card.connection.text)
+        assertEquals("EdifierPods 接管中", card.connection.text)
         assertEquals("RFCOMM / GATT", card.details.single { it.label == "候选通道" }.value)
     }
 

@@ -208,7 +208,10 @@ private fun MiuixModeControl(
     onSelect: (NoiseMode) -> Unit,
 ) {
     var showModes by rememberSaveable(sessionToken, control.selectable) { mutableStateOf(false) }
-    DashboardModeValue(control, inline, style) { showModes = true }
+    Column {
+        DashboardModeValue(control, inline, style) { showModes = true }
+        if (control.queuedOnly) QueuedNoiseModeChips(control, style, onSelect)
+    }
     MiuixDialog(
         show = showModes && control.selectable,
         title = stringResource(R.string.noise_control_modes),

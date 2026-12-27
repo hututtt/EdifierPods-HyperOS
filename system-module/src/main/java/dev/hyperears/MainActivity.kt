@@ -293,15 +293,16 @@ class MainActivity : ComponentActivity() {
         if (
             !(state.connected || state.controlQueuedOnly) ||
             state.lifecycle.controlOwnership == ControlOwnership.EXTERNAL_APP ||
-            !adapter.capabilities.noiseControl ||
-            mode !in adapter.supportedNoiseModes
+            !state.controlQueuedOnly &&
+            (!adapter.capabilities.noiseControl ||
+                mode !in adapter.supportedNoiseModes)
         ) {
             return
         }
         if (state.controlQueuedOnly) {
             Toast.makeText(
                 this,
-                localizedText(R.string.control_queued_other_device),
+                localizedText(R.string.control_taking_over),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -339,7 +340,7 @@ class MainActivity : ComponentActivity() {
         if (state.controlQueuedOnly) {
             Toast.makeText(
                 this,
-                localizedText(R.string.control_queued_other_device),
+                localizedText(R.string.control_taking_over),
                 Toast.LENGTH_SHORT,
             ).show()
         }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.hyperears.R
+import dev.hyperears.integration.NoiseMode
 import dev.hyperears.localization.localizedText
 import dev.hyperears.ui.components.InterfaceMotion
 import dev.hyperears.ui.theme.UiStyle
@@ -402,6 +405,51 @@ internal fun DashboardModeValue(
     }
 }
 
+
+/** Occupied/yielded home controls: tappable 关闭/降噪/通透 chips that queue
+ * and force-take-over, instead of a dead 另一台设备控制中 label. */
+@Composable
+internal fun QueuedNoiseModeChips(
+    control: NoiseControlUiModel,
+    style: DashboardCardStyle,
+    onSelect: (NoiseMode) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        control.supportedModes.forEach { mode ->
+            val selected = mode == control.selectedMode
+            Box(
+                modifier = Modifier
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) style.accent else style.divider,
+                        shape = RoundedCornerShape(50),
+                    )
+                    .background(
+                        color = if (selected) {
+                            style.accent.copy(alpha = 0.15f)
+                        } else {
+                            Color.Transparent
+                        },
+                        shape = RoundedCornerShape(50),
+                    )
+                    .clickable(role = Role.Button) { onSelect(mode) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                BasicText(
+                    mode.displayName(),
+                    style = style.body.copy(
+                        color = if (selected) style.accent else style.foreground,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun StatusDot(color: Color) {

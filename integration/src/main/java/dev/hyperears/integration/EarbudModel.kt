@@ -254,6 +254,8 @@ data class EarbudState(
     val revision: Long = 0,
     /** Last valid case level for this connection. Display consumers must not treat it as telemetry. */
     val retainedCasePercent: Int? = null,
+    /** A manual tap here is force-taking-over from the other device. */
+    val takeoverInProgress: Boolean = false,
 ) {
     /** Read-only standard feature projections used by platform bridges and generic UI. */
     val battery: EarbudBattery

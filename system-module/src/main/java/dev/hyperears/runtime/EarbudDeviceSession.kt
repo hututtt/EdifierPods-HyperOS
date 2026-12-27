@@ -15,6 +15,12 @@ import dev.hyperears.diagnostics.SessionEvent
 import dev.hyperears.diagnostics.SessionEventKind
 import dev.hyperears.integration.EdifierProtocolDiagnostics
 import dev.hyperears.integration.NoiseModeFeatureState
+import dev.hyperears.integration.DeviceFeatureState
+import dev.hyperears.integration.EdifierControlRequest
+import dev.hyperears.integration.EdifierEqFeatureState
+import dev.hyperears.integration.EdifierGameModeFeatureState
+import dev.hyperears.integration.EdifierLdacFeatureState
+import dev.hyperears.integration.EdifierSpatialAudioFeatureState
 import dev.hyperears.hook.ModuleLog
 import dev.hyperears.settings.ModuleSettingsRuntime
 import dev.hyperears.hook.maskBluetoothAddress
@@ -94,6 +100,7 @@ internal class EarbudDeviceSession(
         val adapter: AdapterSnapshot,
         val runtime: AdapterRuntimeState,
         val lifecycle: DeviceLifecycle,
+        val takeoverInProgress: Boolean = false,
     )
 
     private val sessionJob = SupervisorJob()
@@ -118,6 +125,17 @@ internal class EarbudDeviceSession(
     @Volatile private var channelOccupied = false
     @Volatile private var yieldedIdle = false
     @Volatile private var queuedIntent: Pair<ControlRequest, Long>? = null
+    // A manual intent is retained until the headset confirms it (matching
+    // feature report), not until it is merely written: the peer's armed
+    // reclaim can retake the channel between takeover and execution, and
+    // a write into the then-stale socket succeeds silently. Losing the
+    // channel with an unconfirmed intent re-enters force-takeover until
+    // the intent confirms or its TTL expires.
+    @Volatile private var queuedIntentDispatchedAtMs = 0L
+    @Volatile private var intentNeedsFeedback = false
+    @Volatile private var takeoverInProgress = false
+    @Volatile private var lastFrameAtMs = 0L
+    private val queuedExecutionActive = AtomicBoolean()
     // Manual-tap-highest-priority lease (v0.7.2): holder opens a periodic
     // yield-window, tapper force-probes to catch it, manual override
     // force-reclaims once, inferred peer manual takeover suppresses
@@ -234,6 +252,7 @@ internal class EarbudDeviceSession(
                 )
             },
             lifecycle = lifecycle,
+            takeoverInProgress = takeoverInProgress,
         )
     }
 
@@ -375,7 +394,12 @@ internal class EarbudDeviceSession(
         return true
     }
 
-    fun execute(request: ControlRequest): Boolean {
+    fun execute(request: ControlRequest): Boolean = executeInternal(request, queuedRetry = false)
+
+    private fun channelUnavailable(): Boolean =
+        channel == null || channelOccupied || yieldedIdle || yieldWindowOpen || reclaimPending
+
+    private fun executeInternal(request: ControlRequest, queuedRetry: Boolean): Boolean {
         if (closed.get()) return false
         val mode = (request as? StandardControlRequest.SetNoiseMode)?.mode
         mode?.let { eventHistory.record(SessionEventKind.MODE_REQUESTED, it.name) }
@@ -397,7 +421,14 @@ internal class EarbudDeviceSession(
         if (!adapter.privateProtocolRequired) {
             return request === StandardControlRequest.Refresh || reject()
         }
-        if (!adapter.supportsControl(request)) {
+        if (!adapter.supportsControl(request) &&
+            !(coexistence && request !== StandardControlRequest.Refresh && channelUnavailable())
+        ) {
+            // While the other device owns the channel the cached capability
+            // snapshot may be stale or blank; a manual tap must still queue
+            // and force-take-over instead of being silently rejected here.
+            // The request is validated again when it dispatches after
+            // takeover, and a still-unsupported intent fails with feedback.
             return reject()
         }
         if (request !== StandardControlRequest.Refresh) {
@@ -410,7 +441,7 @@ internal class EarbudDeviceSession(
         val selected = adapter
         val policy = selected.controlPolicy(request)
         val activeChannel = channel
-        if (activeChannel == null || channelOccupied || yieldedIdle || yieldWindowOpen || reclaimPending) {
+        if (activeChannel == null || channelUnavailable()) {
             if (!coexistence) return reject()
             if (request === StandardControlRequest.Refresh) {
                 requestTakeover("refresh")
@@ -419,20 +450,34 @@ internal class EarbudDeviceSession(
             // Whoever operates takes control: queue the latest intent and
             // actively retake the channel now instead of waiting for the
             // restrained re-probe. Feedback is explicit, never silent.
-            queuedIntent = request to SystemClock.elapsedRealtime()
-            eventHistory.record(SessionEventKind.CONTROL_QUEUED, request.description())
-            ModuleLog.info(
-                COMPONENT,
-                "control queued while channel " +
-                    "${if (yieldWindowOpen) "yield-window" else if (yieldedIdle) "yielded" else "occupied"} " +
-                    "request=${request.description()} address=${maskBluetoothAddress(address)}",
-            )
-            showQueuedToast()
+            if (!queuedRetry) {
+                queuedIntent = request to SystemClock.elapsedRealtime()
+                queuedIntentDispatchedAtMs = 0L
+                intentNeedsFeedback = true
+                takeoverInProgress = true
+                eventHistory.record(SessionEventKind.CONTROL_QUEUED, request.description())
+                ModuleLog.info(
+                    COMPONENT,
+                    "control queued while channel " +
+                        "${if (yieldWindowOpen) "yield-window" else if (yieldedIdle) "yielded" else "occupied"} " +
+                        "request=${request.description()} address=${maskBluetoothAddress(address)}",
+                )
+                showToast(R.string.control_taking_over)
+            }
             requestTakeover("user-control")
             publishSnapshot()
             return true
         }
         if (!isControlPacingReady(policy.cooldownMs)) return reject()
+        if (coexistence && request !== StandardControlRequest.Refresh && !queuedRetry) {
+            // Track even an apparently-owned tap until the headset confirms
+            // it: if the peer retook the channel under a stale socket, the
+            // write below succeeds silently and only the missing
+            // confirmation reveals the loss (monitor watchdog).
+            queuedIntent = request to SystemClock.elapsedRealtime()
+            queuedIntentDispatchedAtMs = 0L
+            intentNeedsFeedback = false
+        }
         val queuedAt = SystemClock.elapsedRealtime()
         scope.launch {
             var written = false
@@ -442,6 +487,12 @@ internal class EarbudDeviceSession(
                     val result = selected.executeControl(request)
                     if (!result.accepted) {
                         reject()
+                        if (coexistence && queuedIntent?.first === request) {
+                            // e.g. ANC dialect not yet re-learned after a
+                            // fast takeover: retry dispatch instead of
+                            // consuming the intent silently.
+                            scheduleQueuedIntentExecution()
+                        }
                         return@withLock
                     }
                     val writeStartedAt = SystemClock.elapsedRealtime()
@@ -452,6 +503,9 @@ internal class EarbudDeviceSession(
                         description = request.description(),
                     )
                     written = true
+                    if (queuedIntent?.first === request) {
+                        queuedIntentDispatchedAtMs = SystemClock.elapsedRealtime()
+                    }
                     if (!owns(activeChannel) || selected !== adapter) throw CancellationException("control superseded")
                     mode?.let { eventHistory.record(SessionEventKind.MODE_SENT, it.name) }
                     ModuleLog.debug(COMPONENT) {
@@ -504,6 +558,9 @@ internal class EarbudDeviceSession(
         reclaimPending = false
         forceTakeoverUntilMs = 0L
         playbackSuppressedUntilMs = 0L
+        queuedIntent = null
+        queuedIntentDispatchedAtMs = 0L
+        takeoverInProgress = false
         monitorJob?.cancel()
         stateRequests.cancelAll("device session closed")
         val activeChannel = synchronized(transportLock) {
@@ -550,6 +607,24 @@ internal class EarbudDeviceSession(
             !closed.get() &&
             externalControlApp == null
         ) {
+            if (coexistence && channelOccupied &&
+                CoexistencePolicy.shouldParkWhileSuppressed(
+                    nowMs = SystemClock.elapsedRealtime(),
+                    suppressedUntilMs = playbackSuppressedUntilMs,
+                    forceTakeoverUntilMs = forceTakeoverUntilMs,
+                    hasPendingIntent = queuedIntent != null,
+                )
+            ) {
+                // Peer took over manually and local playback is suppressed:
+                // do not re-probe into the holder's yield-window (that
+                // steals unintentionally and the holder's armed reclaim
+                // steals straight back). A local tap wakes this instantly
+                // with force-takeover; suppression expiry resumes probing.
+                val remainingMs = playbackSuppressedUntilMs -
+                    SystemClock.elapsedRealtime()
+                awaitWakeOrDelay(minOf(remainingMs, 5_000L).coerceAtLeast(1L))
+                continue
+            }
             if (coexistence && yieldedIdle) {
                 // Deliberately released while idle: park without re-probing
                 // so the other device keeps control until local playback or
@@ -642,6 +717,25 @@ internal class EarbudDeviceSession(
                         onYieldWindowLost()
                     }
                     val nowMs = SystemClock.elapsedRealtime()
+                    if (CoexistencePolicy.intentKeepsForcing(
+                            nowMs, queuedIntent?.second,
+                        )
+                    ) {
+                        // Channel lost (again) with an unconfirmed manual
+                        // intent: keep force-taking-over until it executes
+                        // or expires, never park on the occupied label.
+                        forceTakeoverUntilMs = nowMs +
+                            CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS
+                        queuedIntentDispatchedAtMs = 0L
+                        takeoverInProgress = true
+                        logCoexistence(
+                            "force-takeover",
+                            "force-takeover renewed for pending intent " +
+                                "request=${queuedIntent?.first?.description()} " +
+                                "address=${maskBluetoothAddress(address)}",
+                            minIntervalMs = 10_000L,
+                        )
+                    }
                     val waitMs = if (CoexistencePolicy.forceTakeoverActive(
                             nowMs, forceTakeoverUntilMs,
                         )
@@ -723,6 +817,9 @@ internal class EarbudDeviceSession(
     private fun requestTakeover(reason: String) {
         forceTakeoverUntilMs = SystemClock.elapsedRealtime() +
             CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS
+        if (channelOccupied || yieldedIdle || yieldWindowOpen) {
+            takeoverInProgress = true
+        }
         logCoexistence(
             "force-takeover",
             "force-takeover reason=$reason occupied=$channelOccupied " +
@@ -745,7 +842,20 @@ internal class EarbudDeviceSession(
      */
     private fun onYieldWindowLost() {
         val nowMs = SystemClock.elapsedRealtime()
-        if (CoexistencePolicy.shouldForceReclaim(
+        if (CoexistencePolicy.intentKeepsForcing(nowMs, queuedIntent?.second)) {
+            // Our own unconfirmed manual intent is still pending: the peer
+            // reclaiming must not suppress or strand it.
+            forceTakeoverUntilMs = nowMs +
+                CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS
+            queuedIntentDispatchedAtMs = 0L
+            takeoverInProgress = true
+            logCoexistence(
+                "force-takeover",
+                "force-takeover reason=pending-intent-window-lost " +
+                    "address=${maskBluetoothAddress(address)}",
+                minIntervalMs = 10_000L,
+            )
+        } else if (CoexistencePolicy.shouldForceReclaim(
                 nowMs, lastManualControlAtMs, manualReclaimArmed,
             )
         ) {
@@ -799,6 +909,58 @@ internal class EarbudDeviceSession(
                     now, playbackSuppressedUntilMs,
                 )
                 when {
+                    // Pending manual intent expired unconfirmed: explicit
+                    // failure feedback instead of a silent occupied label.
+                    queuedIntent != null &&
+                        CoexistencePolicy.queuedIntentExpired(
+                            now, queuedIntent!!.second,
+                        ) -> failQueuedIntent("expired")
+                    // Force window lapsed while an intent is still pending
+                    // (holder windows missed): renew until it executes.
+                    (channelOccupied || yieldedIdle) && queuedIntent != null &&
+                        !CoexistencePolicy.forceTakeoverActive(
+                            now, forceTakeoverUntilMs,
+                        ) -> requestTakeover("queued-intent-renew")
+                    // Dispatched intent, then silence: peer retook under a
+                    // stale socket. Close it; the occupied path renews
+                    // force-takeover for the retained intent.
+                    !channelOccupied && !yieldedIdle && !yieldWindowOpen &&
+                        !reclaimPending && lifecycle.protocolReady &&
+                        CoexistencePolicy.intentConfirmTimedOut(
+                            now, queuedIntentDispatchedAtMs, lastFrameAtMs,
+                        ) -> {
+                        ModuleLog.info(
+                            COMPONENT,
+                            "intent confirm timeout; channel presumed retaken " +
+                                "request=${queuedIntent?.first?.description()} " +
+                                "address=${maskBluetoothAddress(address)}",
+                        )
+                        queuedIntentDispatchedAtMs = 0L
+                        takeoverInProgress = true
+                        requestTakeover("intent-confirm-timeout")
+                        channel?.close()
+                        publishSnapshot()
+                    }
+                    // High-frequency confirmation while an intent is
+                    // dispatched but unconfirmed and frames have stopped:
+                    // query state so a matching report can confirm it.
+                    !channelOccupied && !yieldedIdle && !yieldWindowOpen &&
+                        !reclaimPending && lifecycle.protocolReady &&
+                        queuedIntent != null &&
+                        queuedIntentDispatchedAtMs != 0L &&
+                        now - queuedIntentDispatchedAtMs >= 1_000L &&
+                        now - lastFrameAtMs >= 1_000L ->
+                        execute(StandardControlRequest.Refresh)
+                    // Playback takeover gave up (force lapsed, no intent):
+                    // status falls back to the occupied label.
+                    takeoverInProgress && queuedIntent == null &&
+                        channelOccupied &&
+                        !CoexistencePolicy.forceTakeoverActive(
+                            now, forceTakeoverUntilMs,
+                        ) -> {
+                        takeoverInProgress = false
+                        publishSnapshot()
+                    }
                     // Playback starting inside our own yield-window is a
                     // local claim: reclaim immediately instead of waiting
                     // out the window. Playback already running does not
@@ -882,13 +1044,13 @@ internal class EarbudDeviceSession(
         context.getSystemService(AudioManager::class.java)?.isMusicActive == true
     }.getOrDefault(false)
 
-    private fun showQueuedToast() {
+    private fun showToast(textRes: Int) {
         runCatching {
             Handler(Looper.getMainLooper()).post {
                 runCatching {
                     Toast.makeText(
                         context,
-                        localizedText(R.string.control_queued_other_device),
+                        localizedText(textRes),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -896,7 +1058,104 @@ internal class EarbudDeviceSession(
         }
     }
 
-    /** Takeover/reclaim confirmed: run the queued intent once fresh state lands. */
+    /** Intent could not execute: clear it with explicit failure feedback. */
+    private fun failQueuedIntent(reason: String) {
+        val queued = queuedIntent ?: return
+        queuedIntent = null
+        queuedIntentDispatchedAtMs = 0L
+        takeoverInProgress = false
+        ModuleLog.info(
+            COMPONENT,
+            "queued intent failed reason=$reason " +
+                "request=${queued.first.description()} " +
+                "address=${maskBluetoothAddress(address)}",
+        )
+        if (intentNeedsFeedback) showToast(R.string.control_takeover_failed)
+        intentNeedsFeedback = false
+        publishSnapshot()
+    }
+
+    /** Headset confirmed the pending manual intent. */
+    private fun confirmQueuedIntent(report: DeviceFeatureState) {
+        val queued = queuedIntent ?: return
+        val confirmed = when (val request = queued.first) {
+            is StandardControlRequest.SetNoiseMode ->
+                report is NoiseModeFeatureState && report.mode == request.mode
+            is EdifierControlRequest.SetSpatialAudio ->
+                report is EdifierSpatialAudioFeatureState &&
+                    report.enabled == request.enabled
+            is EdifierControlRequest.SetGameMode ->
+                report is EdifierGameModeFeatureState &&
+                    report.enabled == request.enabled
+            is EdifierControlRequest.SetEqPreset ->
+                report is EdifierEqFeatureState &&
+                    report.currentWireIndex == request.wireIndex
+            is EdifierControlRequest.SetLdacMode ->
+                report is EdifierLdacFeatureState && report.mode == request.mode
+            else -> false
+        }
+        if (!confirmed) return
+        queuedIntent = null
+        queuedIntentDispatchedAtMs = 0L
+        takeoverInProgress = false
+        ModuleLog.info(
+            COMPONENT,
+            "queued intent confirmed request=${queued.first.description()} " +
+                "address=${maskBluetoothAddress(address)}",
+        )
+        if (intentNeedsFeedback) showToast(R.string.control_takeover_done)
+        intentNeedsFeedback = false
+        publishSnapshot()
+    }
+
+    /**
+     * Dispatch the retained intent shortly after takeover, retrying while
+     * the encode evidence (ANC dialect / scene group) is still landing.
+     * The intent itself is cleared only by headset confirmation, expiry,
+     * or exhausted dispatch while verifiably owned.
+     */
+    private fun scheduleQueuedIntentExecution() {
+        if (!queuedExecutionActive.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                delay(CoexistencePolicy.QUEUED_INTENT_SETTLE_MS)
+                var attempts = 0
+                while (!closed.get()) {
+                    val queued = queuedIntent ?: break
+                    if (CoexistencePolicy.queuedIntentExpired(
+                            SystemClock.elapsedRealtime(), queued.second,
+                        )
+                    ) {
+                        failQueuedIntent("expired")
+                        break
+                    }
+                    if (queuedIntentDispatchedAtMs != 0L) break
+                    if (channelUnavailable()) break
+                    attempts++
+                    ModuleLog.info(
+                        COMPONENT,
+                        "executing queued intent attempt=$attempts " +
+                            "request=${queued.first.description()}",
+                    )
+                    executeInternal(queued.first, queuedRetry = true)
+                    delay(CoexistencePolicy.QUEUED_INTENT_RETRY_MS)
+                    if (queuedIntentDispatchedAtMs != 0L) break
+                    if (attempts >=
+                        CoexistencePolicy.QUEUED_INTENT_MAX_DISPATCH_ATTEMPTS
+                    ) {
+                        if (!channelUnavailable()) {
+                            failQueuedIntent("dispatch-rejected")
+                        }
+                        break
+                    }
+                }
+            } finally {
+                queuedExecutionActive.set(false)
+            }
+        }
+    }
+
+    /** Takeover/reclaim confirmed: dispatch the retained intent promptly. */
     private fun onChannelTakenOver() {
         windowBaseAtMs = SystemClock.elapsedRealtime()
         if (reclaimPending) {
@@ -909,7 +1168,7 @@ internal class EarbudDeviceSession(
                 "reclaim after yield-window address=${maskBluetoothAddress(address)}",
             )
         } else if (!channelOccupied && !yieldedIdle) {
-            return
+            if (queuedIntent == null) return
         } else {
             channelOccupied = false
             yieldedIdle = false
@@ -924,32 +1183,18 @@ internal class EarbudDeviceSession(
                 "control taken over address=${maskBluetoothAddress(address)}",
             )
         }
-        val queued = queuedIntent ?: return
-        queuedIntent = null
-        scope.launch {
-            // Let the initial query burst land (ANC dialect / D8 caps) so
-            // the queued write encodes against fresh evidence.
-            delay(QUEUED_INTENT_SETTLE_MS)
-            if (closed.get()) return@launch
-            if (CoexistencePolicy.queuedIntentExpired(
-                    SystemClock.elapsedRealtime(), queued.second,
-                )
-            ) {
-                ModuleLog.info(
-                    COMPONENT,
-                    "queued intent expired request=${queued.first.description()}",
-                )
-                return@launch
+        if (queuedIntent == null) {
+            if (takeoverInProgress) {
+                takeoverInProgress = false
+                publishSnapshot()
             }
-            ModuleLog.info(
-                COMPONENT,
-                "executing queued intent request=${queued.first.description()}",
-            )
-            if (!execute(queued.first)) {
-                delay(QUEUED_INTENT_RETRY_MS)
-                if (!closed.get()) execute(queued.first)
-            }
+            return
         }
+        // Execute ~300ms after confirmation (not 1.5s: the holder's armed
+        // reclaim races this), retrying dispatch while fresh evidence
+        // lands; the intent clears only on headset confirmation.
+        queuedIntentDispatchedAtMs = 0L
+        scheduleQueuedIntentExecution()
     }
 
     @SuppressLint("MissingPermission")
@@ -980,7 +1225,18 @@ internal class EarbudDeviceSession(
 
     private suspend fun connectFirstTransportSerially(): ConnectedTransport {
         var lastError: Throwable? = null
-        adapter.transports.forEach { transport ->
+        // Force-takeover probes only the primary endpoint: trying the
+        // fallback endpoint too doubles each attempt past the 1s cadence
+        // and the probe phase then misses the holder's 3s yield-window.
+        val forceProbing = coexistence && CoexistencePolicy.forceTakeoverActive(
+            SystemClock.elapsedRealtime(), forceTakeoverUntilMs,
+        )
+        val transports = if (forceProbing) {
+            adapter.transports.take(1)
+        } else {
+            adapter.transports
+        }
+        transports.forEach { transport ->
             currentCoroutineContext().ensureActive()
             if (externalControlApp != null) {
                 throw CancellationException("vendor control owned by external app")
@@ -1011,7 +1267,11 @@ internal class EarbudDeviceSession(
                 sendCommands(
                     activeChannel = candidate,
                     commands = initial.commands,
-                    gapMs = INITIAL_COMMAND_GAP_MS,
+                    gapMs = if (forceProbing) {
+                        CoexistencePolicy.FORCE_INITIAL_COMMAND_GAP_MS
+                    } else {
+                        INITIAL_COMMAND_GAP_MS
+                    },
                     description = "adapter handshake",
                 )
                 when (val handshake = initial.handshake) {
@@ -1091,6 +1351,7 @@ internal class EarbudDeviceSession(
         route: String? = null,
     ): AdapterIoResult = transactionMutex.withLock {
         if (!owns(activeChannel)) throw CancellationException("stale vendor frame")
+        lastFrameAtMs = SystemClock.elapsedRealtime()
         ModuleLog.debug(COMPONENT) {
             "received endpoint=${activeChannel.endpointId} route=${route ?: "primary"} bytes=${bytes.toHex()}"
         }
@@ -1181,6 +1442,7 @@ internal class EarbudDeviceSession(
         if (channel === activeChannel && lifecycle.protocolReady && externalControlApp == null) {
             result.acceptedFeatureReports.forEach { report ->
                 if (report is NoiseModeFeatureState) eventHistory.observeMode(report.mode)
+                if (coexistence) confirmQueuedIntent(report)
             }
         }
         if (publishRequired || observations.isNotEmpty()) publishSnapshot(observations)
@@ -1494,6 +1756,9 @@ internal class EarbudDeviceSession(
 
     private fun yieldToControlApp(owner: ControlAppSpec) {
         if (closed.get()) return
+        queuedIntent = null
+        queuedIntentDispatchedAtMs = 0L
+        takeoverInProgress = false
         channelOccupied = false
         yieldedIdle = false
         yieldWindowOpen = false
@@ -1598,8 +1863,6 @@ internal class EarbudDeviceSession(
         const val INITIAL_COMMAND_GAP_MS = 150L
         const val COMMAND_GAP_MS = 120L
         const val REFRESH_COALESCE_MS = 1_500L
-        const val QUEUED_INTENT_SETTLE_MS = 1_500L
-        const val QUEUED_INTENT_RETRY_MS = 2_000L
         const val READ_BUFFER_SIZE = 1_024
     }
 }

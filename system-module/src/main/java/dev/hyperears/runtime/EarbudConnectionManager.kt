@@ -433,11 +433,20 @@ internal class EarbudConnectionManager(
                 it.token == sessionToken &&
                     it.state.sessionActive &&
                     it.state.address.equals(address, ignoreCase = true)
-            }?.let { it to (it.state.connected || it.state.controlQueuedOnly) }
+            }?.let {
+                Triple(
+                    it,
+                    it.state.connected || it.state.controlQueuedOnly,
+                    it.state.controlQueuedOnly,
+                )
+            }
         } ?: return false
-        val (record, connected) = target
+        val (record, connected, queuedOnly) = target
 
-        if (!record.session.adapter.supportsControl(request)) {
+        if (!record.session.adapter.supportsControl(request) && !queuedOnly) {
+            // Occupied/yielded taps queue for force-takeover even when the
+            // cached capability snapshot would reject them here; the
+            // session re-validates after takeover.
             return false
         }
         if (request is StandardControlRequest.Refresh && !connected) {
@@ -470,6 +479,7 @@ internal class EarbudConnectionManager(
                 adapter = update.adapter,
                 lifecycle = update.lifecycle,
                 features = update.runtime.features,
+                takeoverInProgress = update.takeoverInProgress,
             )
             val notice = when {
                 !projected.sessionActive || update.lifecycle.externalControlApp != null ->
