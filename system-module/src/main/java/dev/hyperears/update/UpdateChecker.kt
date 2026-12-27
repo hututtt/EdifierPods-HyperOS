@@ -140,7 +140,7 @@ class GitHubReleaseChecker(
             connection.connectTimeout = NETWORK_TIMEOUT_MILLIS
             connection.readTimeout = NETWORK_TIMEOUT_MILLIS
             connection.setRequestProperty("Accept", "text/html")
-            connection.setRequestProperty("User-Agent", "HyperEars-Update-Checker")
+            connection.setRequestProperty("User-Agent", "EdifierPods-Update-Checker")
             val status = connection.responseCode
             if (status !in REDIRECT_STATUS_CODES) {
                 error(localizedText(R.string.github_returned_http, status))
@@ -155,7 +155,7 @@ class GitHubReleaseChecker(
 
     private companion object {
         const val LATEST_RELEASE_URL =
-            "https://github.com/silverpoetry/HyperEars/releases/latest"
+            "https://github.com/hututtt/EdifierPods-HyperOS/releases/latest"
         const val NETWORK_TIMEOUT_MILLIS = 10_000
         val REDIRECT_STATUS_CODES = setOf(
             HttpURLConnection.HTTP_MOVED_PERM,
@@ -168,7 +168,7 @@ class GitHubReleaseChecker(
 }
 
 internal object GitHubReleaseUrl {
-    private const val RELEASE_PATH_PREFIX = "/silverpoetry/HyperEars/releases/tag/"
+    private const val RELEASE_PATH_PREFIX = "/hututtt/EdifierPods-HyperOS/releases/tag/"
 
     fun parse(value: String): ReleaseInfo? = runCatching {
         val uri = URI(value)

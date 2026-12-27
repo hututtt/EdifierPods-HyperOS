@@ -63,7 +63,7 @@
     <string name="control_status">Control status</string>
     <string name="control_unavailable">Control unavailable</string>
     <string name="control_yielded">Control yielded</string>
-    <string name="copyright_notice">© 2026 HyperEars contributors\nProduct names and trademarks belong to their respective owners.</string>
+    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · Fork of HyperEars (GPL-3.0)\nProduct names and trademarks belong to their respective owners.</string>
     <string name="current_mode">Current mode</string>
     <string name="current_selection">Current selection</string>
     <string name="dailing">DAILING</string>
@@ -111,7 +111,7 @@
     <string name="force_adapter_summary">Select a protocol probe entry for the device.</string>
     <string name="form_factor">Form factor</string>
     <string name="generic_bluetooth_headset">Generic Bluetooth headset</string>
-    <string name="github_repository">github.com/silverpoetry/HyperEars</string>
+    <string name="github_repository">github.com/hututtt/EdifierPods-HyperOS</string>
     <string name="github_returned_http">GitHub returned HTTP %1$s</string>
     <string name="gnu_gpl_license">GNU GPL-3.0-only</string>
     <string name="headphones">Headphones</string>

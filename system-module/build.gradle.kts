@@ -67,8 +67,8 @@ android {
         applicationId = "io.github.inoue.edifierpods.hyperos"
         minSdk = 35
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.7.3"
+        versionCode = 12
+        versionName = "0.7.4"
         // HyperOS phones are arm64; drop other ABIs (dexkit native libs) to slim the APK.
         ndk {
             abiFilters += "arm64-v8a"

@@ -61,7 +61,7 @@
     <string name="control_status">제어 상태</string>
     <string name="control_unavailable">제어 불가</string>
     <string name="control_yielded">제어권 양보됨</string>
-    <string name="copyright_notice">© 2026 HyperEars contributors\n제품명과 상표는 각 권리자에게 있습니다.</string>
+    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · HyperEars (GPL-3.0) 포크\n제품명과 상표는 각 권리자에게 있습니다.</string>
     <string name="current_mode">현재 모드</string>
     <string name="current_selection">현재 선택</string>
     <string name="dailing">DAILING</string>
@@ -109,7 +109,7 @@
     <string name="force_adapter_summary">기기의 프로토콜 탐색 경로를 선택합니다.</string>
     <string name="form_factor">기기 형태</string>
     <string name="generic_bluetooth_headset">일반 블루투스 이어폰</string>
-    <string name="github_repository">github.com/silverpoetry/HyperEars</string>
+    <string name="github_repository">github.com/hututtt/EdifierPods-HyperOS</string>
     <string name="github_returned_http">GitHub HTTP 응답 %1$s</string>
     <string name="gnu_gpl_license">GNU GPL-3.0-only</string>
     <string name="headphones">헤드폰</string>

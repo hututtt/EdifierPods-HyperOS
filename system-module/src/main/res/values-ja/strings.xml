@@ -61,7 +61,7 @@
     <string name="control_status">制御状態</string>
     <string name="control_unavailable">操作できません</string>
     <string name="control_yielded">他のアプリに制御を移行</string>
-    <string name="copyright_notice">© 2026 HyperEars contributors\n製品名および商標は各権利者に帰属します。</string>
+    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · HyperEars (GPL-3.0) のフォーク\n製品名および商標は各権利者に帰属します。</string>
     <string name="current_mode">現在のモード</string>
     <string name="current_selection">現在の選択</string>
     <string name="dailing">戴灵 / DAILING</string>
@@ -109,7 +109,7 @@
     <string name="force_adapter_summary">デバイスごとに試すプロトコルを指定します。</string>
     <string name="form_factor">デバイスの種類</string>
     <string name="generic_bluetooth_headset">汎用 Bluetooth イヤホン</string>
-    <string name="github_repository">github.com/silverpoetry/HyperEars</string>
+    <string name="github_repository">github.com/hututtt/EdifierPods-HyperOS</string>
     <string name="github_returned_http">GitHub の応答：HTTP %1$s</string>
     <string name="gnu_gpl_license">GNU GPL-3.0-only</string>
     <string name="headphones">ヘッドホン</string>

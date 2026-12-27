@@ -61,7 +61,7 @@
     <string name="control_status">接管狀態</string>
     <string name="control_unavailable">無法控制</string>
     <string name="control_yielded">已退避</string>
-    <string name="copyright_notice">© 2026 HyperEars contributors\n產品名稱與商標歸各自權利人所有。</string>
+    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · 基於 HyperEars (GPL-3.0) 二改\n產品名稱與商標歸各自權利人所有。</string>
     <string name="current_mode">當前模式</string>
     <string name="current_selection">當前選項</string>
     <string name="dailing">戴靈 / DAILING</string>
@@ -109,7 +109,7 @@
     <string name="force_adapter_summary">為指定裝置選擇通訊協定探測入口。</string>
     <string name="form_factor">裝置形態</string>
     <string name="generic_bluetooth_headset">通用藍牙耳機</string>
-    <string name="github_repository">github.com/silverpoetry/HyperEars</string>
+    <string name="github_repository">github.com/hututtt/EdifierPods-HyperOS</string>
     <string name="github_returned_http">GitHub 返回 HTTP %1$s</string>
     <string name="gnu_gpl_license">GNU GPL-3.0-only</string>
     <string name="headphones">頭戴式</string>
