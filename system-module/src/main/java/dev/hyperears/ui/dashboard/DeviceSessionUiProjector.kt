@@ -84,7 +84,10 @@ data class NoiseControlUiModel(
 }
 
 object DeviceSessionUiProjector {
-    fun project(session: DeviceSessionSnapshot): DeviceSessionUiModel {
+    fun project(
+        session: DeviceSessionSnapshot,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): DeviceSessionUiModel {
         val state = session.state
         val adapter = state.adapter
         val observations = observations(session)
@@ -93,10 +96,10 @@ object DeviceSessionUiProjector {
             address = state.address ?: "—",
             adapterName = adapter?.displayName ?: localizedText(R.string.unresolved),
             sessionToken = session.sessionToken,
-            connection = connection(session),
+            connection = connection(session, nowMillis),
             batteries = batteries(session),
-            noiseControl = noiseControl(session),
-            details = details(session),
+            noiseControl = noiseControl(session, nowMillis),
+            details = details(session, nowMillis),
             // Dispatching an update is not evidence that MiLink has consumed it.
             miLinkNodes = listOf(
                 DeviceObservationKind.STATE_RECEIVED,
@@ -132,7 +135,18 @@ object DeviceSessionUiProjector {
                 )
             }.toList()
 
-    private fun connection(session: DeviceSessionSnapshot): DeviceConnectionUiModel {
+    /** 「接管中…已等待 Xs」 once the bridge carries a start time. */
+    private fun takingOverText(session: DeviceSessionSnapshot, nowMillis: Long): String {
+        val startedAt = session.state.takeoverStartedAtMillis
+            ?: return localizedText(R.string.control_taking_over)
+        val waitedSeconds = ((nowMillis - startedAt) / 1_000L).coerceAtLeast(0L)
+        return localizedText(R.string.control_taking_over_waited, waitedSeconds)
+    }
+
+    private fun connection(
+        session: DeviceSessionSnapshot,
+        nowMillis: Long,
+    ): DeviceConnectionUiModel {
         val lifecycle = session.state.lifecycle
         return when {
             lifecycle.systemProfile == SystemProfileState.DISCONNECTED ->
@@ -140,7 +154,7 @@ object DeviceSessionUiProjector {
             lifecycle.controlOwnership == ControlOwnership.EXTERNAL_APP ->
                 DeviceConnectionUiModel(localizedText(R.string.waiting_for_to_exit, lifecycle.externalControlApp?.displayName ?: localizedText(R.string.vendor_app)), DashboardStatusTone.WAITING, localizedText(R.string.yielding_control))
             lifecycle.controlOwnership == ControlOwnership.OTHER_DEVICE && session.state.takeoverInProgress ->
-                DeviceConnectionUiModel(localizedText(R.string.control_taking_over), DashboardStatusTone.WAITING, localizedText(R.string.control_taking_over))
+                DeviceConnectionUiModel(takingOverText(session, nowMillis), DashboardStatusTone.WAITING, takingOverText(session, nowMillis))
             lifecycle.controlOwnership == ControlOwnership.OTHER_DEVICE ->
                 DeviceConnectionUiModel(localizedText(R.string.control_other_device_detail), DashboardStatusTone.WAITING, localizedText(R.string.control_other_device))
             lifecycle.controlOwnership == ControlOwnership.YIELDED_IDLE ->
@@ -163,7 +177,10 @@ object DeviceSessionUiProjector {
         }
     }
 
-    private fun noiseControl(session: DeviceSessionSnapshot): NoiseControlUiModel? {
+    private fun noiseControl(
+        session: DeviceSessionSnapshot,
+        nowMillis: Long,
+    ): NoiseControlUiModel? {
         val state = session.state
         val adapter = state.adapter ?: return null
         val lifecycle = state.lifecycle
@@ -188,7 +205,7 @@ object DeviceSessionUiProjector {
             !adapter.privateProtocolRequired || lifecycle.privateTransportConnected && lifecycle.protocolReady
         )
         val value = when {
-            state.takeoverInProgress -> localizedText(R.string.control_taking_over)
+            state.takeoverInProgress -> takingOverText(session, nowMillis)
             state.controlChannelOccupied -> localizedText(R.string.control_other_device)
             state.controlChannelYielded -> localizedText(R.string.control_yielded_idle)
             enabled -> selected?.displayName() ?: localizedText(R.string.not_read)
@@ -238,12 +255,15 @@ object DeviceSessionUiProjector {
         }
     }
 
-    private fun details(session: DeviceSessionSnapshot): List<DashboardInfoField> = buildList {
+    private fun details(
+        session: DeviceSessionSnapshot,
+        nowMillis: Long,
+    ): List<DashboardInfoField> = buildList {
         val state = session.state
         val adapter = state.adapter
         val lifecycle = state.lifecycle
         add(DashboardInfoField(localizedText(R.string.device_name), state.deviceName ?: localizedText(R.string.unnamed_headset)))
-        add(DashboardInfoField(localizedText(R.string.control_status), connection(session).text))
+        add(DashboardInfoField(localizedText(R.string.control_status), connection(session, nowMillis).text))
         add(DashboardInfoField(localizedText(R.string.adapter), adapter?.displayName ?: localizedText(R.string.unresolved)))
         add(DashboardInfoField("Adapter ID", adapter?.id ?: "—"))
         add(DashboardInfoField(localizedText(R.string.bluetooth_address), state.address ?: "—"))

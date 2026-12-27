@@ -53,10 +53,18 @@ class CoexistencePolicyTest {
 
     @Test
     fun manualTapLeaseParametersMatchSharedMechanism() {
-        assertEquals(12_000L, CoexistencePolicy.YIELD_WINDOW_HOLD_MS)
-        assertEquals(3_000L, CoexistencePolicy.YIELD_WINDOW_MS)
-        assertEquals(1_000L, CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS)
-        assertEquals(30_000L, CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS)
+        // Shared with the OnePlus fork: hold 6s + window 4s (10s cycle),
+        // continuous ~800ms probing until intent confirm / TTL.
+        assertEquals(6_000L, CoexistencePolicy.YIELD_WINDOW_HOLD_MS)
+        assertEquals(4_000L, CoexistencePolicy.YIELD_WINDOW_MS)
+        assertEquals(800L, CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS)
+        assertEquals(800L, CoexistencePolicy.FORCE_HANDSHAKE_TIMEOUT_MS)
+        assertEquals(800L, CoexistencePolicy.RECLAIM_HANDSHAKE_TIMEOUT_MS)
+        assertEquals(800L, CoexistencePolicy.FORCE_CONNECT_TIMEOUT_MS)
+        assertEquals(
+            CoexistencePolicy.QUEUED_INTENT_TTL_MS,
+            CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS,
+        )
         assertEquals(300_000L, CoexistencePolicy.MANUAL_OVERRIDE_MS)
         assertEquals(300_000L, CoexistencePolicy.PLAYBACK_SUPPRESSION_MS)
         assertEquals(600_000L, CoexistencePolicy.QUEUED_INTENT_TTL_MS)
@@ -66,12 +74,12 @@ class CoexistencePolicyTest {
     @Test
     fun yieldWindowDueAfterHoldButDeferredRightAfterTap() {
         val base = 1_000_000L
-        assertFalse(CoexistencePolicy.yieldWindowDue(base + 11_999, base, base - 400_000))
-        assertTrue(CoexistencePolicy.yieldWindowDue(base + 12_000, base, base - 400_000))
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 5_999, base, base - 400_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 6_000, base, base - 400_000))
         // Window still opens during manual override, just not on top of
         // the tap's write/readback.
-        assertFalse(CoexistencePolicy.yieldWindowDue(base + 12_000, base, base + 10_000))
-        assertTrue(CoexistencePolicy.yieldWindowDue(base + 14_000, base, base + 10_000))
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 6_000, base, base + 4_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 8_000, base, base + 4_000))
     }
 
     @Test
@@ -150,6 +158,33 @@ class CoexistencePolicyTest {
         )
         assertFalse(CoexistencePolicy.intentConfirmTimedOut(now, 0, 0))
         assertEquals(300L, CoexistencePolicy.QUEUED_INTENT_SETTLE_MS)
+    }
+
+    @Test
+    fun intentGraceLogGateAndProbeCadence() {
+        val queuedAt = 1_000_000L
+        val ttlEnd = queuedAt + CoexistencePolicy.QUEUED_INTENT_TTL_MS
+        // Expired at TTL, but dispatchable through the takeover grace.
+        assertTrue(CoexistencePolicy.queuedIntentExpired(ttlEnd + 1, queuedAt))
+        assertFalse(CoexistencePolicy.queuedIntentExpiredBeyondGrace(ttlEnd + 1, queuedAt))
+        assertFalse(
+            CoexistencePolicy.queuedIntentExpiredBeyondGrace(
+                ttlEnd + CoexistencePolicy.QUEUED_INTENT_TAKEOVER_GRACE_MS, queuedAt,
+            ),
+        )
+        assertTrue(
+            CoexistencePolicy.queuedIntentExpiredBeyondGrace(
+                ttlEnd + CoexistencePolicy.QUEUED_INTENT_TAKEOVER_GRACE_MS + 1, queuedAt,
+            ),
+        )
+        // First coexistence log must print (null last-logged), then rate-limit.
+        assertTrue(CoexistencePolicy.shouldLogCoexistence(10_000, null, 30_000))
+        assertFalse(CoexistencePolicy.shouldLogCoexistence(10_000, 9_000, 30_000))
+        assertTrue(CoexistencePolicy.shouldLogCoexistence(40_000, 10_000, 30_000))
+        // Probe cadence is attempt-start based; overruns retry at once.
+        assertEquals(300L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_500))
+        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_800))
+        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 3_000))
     }
 
     @Test

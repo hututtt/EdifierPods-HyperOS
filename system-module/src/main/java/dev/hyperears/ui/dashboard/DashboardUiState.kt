@@ -1,5 +1,6 @@
 package dev.hyperears.ui.dashboard
 
+import dev.hyperears.BuildConfig
 import dev.hyperears.R
 import dev.hyperears.bridge.BridgeReceipt
 import dev.hyperears.bridge.BridgeRuntimeReceipt
@@ -45,13 +46,37 @@ data class DashboardRuntimeState(
 data class DashboardUiState(
     val sessions: List<DeviceSessionSnapshot> = emptyList(),
     val runtime: DashboardRuntimeState = DashboardRuntimeState(),
+    val nowMillis: Long = System.currentTimeMillis(),
 ) {
     val runtimeResponsive: Boolean get() = runtime.bluetoothResponsive
     val miLinkProcesses: Set<String> get() = runtime.miLinkProcesses
 
     val deviceCards: List<DeviceSessionUiModel> by lazy(LazyThreadSafetyMode.NONE) {
-        sessions.map(DeviceSessionUiProjector::project)
+        sessions.map { DeviceSessionUiProjector.project(it, nowMillis) }
     }
+
+    /**
+     * Non-null when the Bluetooth process producing state runs a
+     * different (older) module build than the installed app: after a
+     * cover-install the hooked process keeps the old code until it
+     * restarts, so every fix in the new build silently does nothing.
+     * Say so on the home card instead of letting it look like the new
+     * version failed (2026-12-28: process still on v0.7.2).
+     */
+    val staleProducerWarning: String?
+        get() {
+            val stale = sessions.firstOrNull {
+                it.state.sessionActive &&
+                    it.state.producerVersionCode != BuildConfig.VERSION_CODE
+            } ?: return null
+            val producer = stale.state.producerVersionName?.let { "v$it" }
+                ?: localizedText(R.string.stale_hook_process_unknown_version)
+            return localizedText(
+                R.string.stale_hook_process_warning,
+                producer,
+                BuildConfig.VERSION_NAME,
+            )
+        }
 
     /** Raw session beside its card projection, for controls the projection does not model. */
     val deviceEntries: List<Pair<DeviceSessionSnapshot, DeviceSessionUiModel>>

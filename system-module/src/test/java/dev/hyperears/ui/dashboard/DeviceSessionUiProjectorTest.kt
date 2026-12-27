@@ -199,6 +199,19 @@ class DeviceSessionUiProjectorTest {
         assertEquals("接管中…", requireNotNull(takingOver.noiseControl).value)
         assertEquals("接管中…", takingOver.connection.text)
         assertTrue(requireNotNull(takingOver.noiseControl).takingOver)
+
+        val waited = DeviceSessionUiProjector.project(
+            DeviceSessionSnapshot(
+                occupied.copy(
+                    takeoverInProgress = true,
+                    takeoverStartedAtMillis = 1_000_000L,
+                ),
+                "token",
+            ),
+            nowMillis = 1_012_400L,
+        )
+        assertEquals("接管中…已等待 12s", requireNotNull(waited.noiseControl).value)
+        assertEquals("接管中…已等待 12s", waited.connection.text)
     }
 
     @Test
@@ -282,6 +295,34 @@ class DeviceSessionUiProjectorTest {
         assertEquals("等待作用域响应", waiting.runtimeTitle)
         assertEquals("等待 MiLink 响应", waiting.copy(runtime = DashboardRuntimeState(bluetoothResponsive = true)).runtimeTitle)
         assertTrue(waiting.copy(runtime = DashboardRuntimeState(true, setOf("com.milink.service"))).runtimeReady)
+    }
+
+    @Test
+    fun staleProducerProcessWarnsUntilRestarted() {
+        val stale = DashboardUiState(
+            sessions = listOf(
+                DeviceSessionSnapshot(
+                    state.copy(producerVersionCode = 0, producerVersionName = null),
+                    "token",
+                ),
+            ),
+        )
+        val warning = requireNotNull(stale.staleProducerWarning)
+        assertTrue(warning.contains("旧版"))
+        assertTrue(warning.contains("重启手机"))
+
+        val current = DashboardUiState(
+            sessions = listOf(
+                DeviceSessionSnapshot(
+                    state.copy(
+                        producerVersionCode = dev.hyperears.BuildConfig.VERSION_CODE,
+                        producerVersionName = dev.hyperears.BuildConfig.VERSION_NAME,
+                    ),
+                    "token",
+                ),
+            ),
+        )
+        assertNull(current.staleProducerWarning)
     }
 
     private fun project(value: EarbudState) = DeviceSessionUiProjector.project(DeviceSessionSnapshot(value, "token"))

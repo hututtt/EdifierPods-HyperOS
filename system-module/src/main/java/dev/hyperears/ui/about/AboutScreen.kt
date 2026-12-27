@@ -195,16 +195,6 @@ fun AboutScreen(
                 }
             }
         }
-            item(key = "copyright") {
-                CenteredContent { modifier ->
-                    Text(
-                        text = stringResource(R.string.copyright_notice),
-                        modifier = modifier,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 }

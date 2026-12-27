@@ -9,13 +9,19 @@ package dev.hyperears.runtime
  *
  * Mechanism (parameters must match on both forks):
  * - The holder voluntarily releases the SPP channel for a short
- *   yield-window after every [YIELD_WINDOW_HOLD_MS] of holding, then
- *   reclaims it if nobody took over. Rendering stays on cached evidence
- *   during the window, so the card does not flicker.
+ *   yield-window after every [YIELD_WINDOW_HOLD_MS] of holding
+ *   (hold 6s + window 4s = 10s cycle, also while playing / in manual
+ *   override), then reclaims it if nobody took over. Rendering stays on
+ *   cached evidence during the window, so the card does not flicker.
  * - The tapping side force-takes-over: the intent is queued
- *   ([QUEUED_INTENT_TTL_MS]) and the SPP handshake is rebuilt every
- *   [FORCE_TAKEOVER_RETRY_MS] for [FORCE_TAKEOVER_WINDOW_MS] to catch a
- *   yield-window; after that it falls back to the restrained re-probe.
+ *   ([QUEUED_INTENT_TTL_MS]) and a fresh SPP probe (primary endpoint
+ *   only, connect/handshake deadlines <= [FORCE_HANDSHAKE_TIMEOUT_MS],
+ *   probe query re-sent inside the attempt) is rebuilt about every
+ *   [FORCE_TAKEOVER_RETRY_MS] for as long as the intent is unconfirmed,
+ *   until it confirms or the TTL expires. There is no sparse
+ *   15/30/60s fallback while an intent is pending: sparse probes kept
+ *   phase-missing the holder's window (real-device log 2026-12-28,
+ *   dual-endpoint attempts of ~4.5s against a 3s window).
  * - A manual tap overrides for [MANUAL_OVERRIDE_MS]: windows still open,
  *   but the other side's playback must not steal control back. The
  *   holder therefore force-reclaims once after losing a window while its
@@ -32,27 +38,43 @@ internal object CoexistencePolicy {
     private val reprobeDelaysMs = longArrayOf(15_000, 30_000, 60_000)
 
     /** Hold the channel this long, then open a yield-window. */
-    const val YIELD_WINDOW_HOLD_MS = 12_000L
+    const val YIELD_WINDOW_HOLD_MS = 6_000L
 
     /** Voluntary release length; reclaim afterwards if nobody took over. */
-    const val YIELD_WINDOW_MS = 3_000L
+    const val YIELD_WINDOW_MS = 4_000L
 
     /** Do not open a window right after a tap; let write/readback settle. */
     const val YIELD_WINDOW_MANUAL_DEFER_MS = 4_000L
 
-    /** Force-takeover: rebuild the SPP handshake at this cadence… */
-    const val FORCE_TAKEOVER_RETRY_MS = 1_000L
+    /** Force-takeover: start a fresh probe about this often
+     * (attempt-start to attempt-start) while an intent is pending. */
+    const val FORCE_TAKEOVER_RETRY_MS = 800L
 
-    /** …for this long, then fall back to the restrained re-probe. */
-    const val FORCE_TAKEOVER_WINDOW_MS = 30_000L
+    /** Force probing runs until the intent confirms or its TTL expires;
+     * the force window therefore spans the whole intent TTL instead of
+     * lapsing into the sparse re-probe after 30s. */
+    const val FORCE_TAKEOVER_WINDOW_MS = 600_000L // == QUEUED_INTENT_TTL_MS below
 
-    /** Short handshake deadline while force-probing, so a probe whose
-     * queries landed just before a yield-window retries inside it. */
-    const val FORCE_HANDSHAKE_TIMEOUT_MS = 1_000L
+    /** Handshake deadline while probing (force / reclaim / occupied
+     * re-probe): a probe whose query landed just before a yield-window
+     * must die and retry inside it, not sit silent across it. */
+    const val FORCE_HANDSHAKE_TIMEOUT_MS = 800L
 
-    /** Reclaim deadline: longer, a false reclaim failure would wrongly
-     * infer a peer takeover and suppress playback. */
-    const val RECLAIM_HANDSHAKE_TIMEOUT_MS = 2_000L
+    /** Reclaim uses the same deadline: the first reply after a query is
+     * normally tens of ms, so 800ms of silence is already evidence the
+     * peer took the window. */
+    const val RECLAIM_HANDSHAKE_TIMEOUT_MS = 800L
+
+    /** RFCOMM connect deadline while probing. The deadline closes the
+     * socket, which is what actually unblocks a stuck BluetoothSocket
+     * connect; coroutine cancellation/interrupt alone does not. */
+    const val FORCE_CONNECT_TIMEOUT_MS = 800L
+
+    /** Re-send the probe query this often inside one handshake wait, so
+     * a window opening mid-attempt still sees a fresh query on the
+     * already-connected socket. Fresh sockets are still rebuilt every
+     * attempt in case only a new connection can become owner. */
+    const val PROBE_QUERY_REPEAT_MS = 250L
 
     /** Own the channel this long without local playback before yielding. */
     const val IDLE_YIELD_AFTER_MS = 180_000L
@@ -63,8 +85,16 @@ internal object CoexistencePolicy {
     /** Playback takeover suppression after an inferred peer manual takeover. */
     const val PLAYBACK_SUPPRESSION_MS = 300_000L
 
-    /** Queued user intent expires instead of firing surprisingly late. */
+    /** Queued user intent expires instead of firing surprisingly late.
+     * Every new tap refreshes this clock. */
     const val QUEUED_INTENT_TTL_MS = 600_000L
+
+    /** Takeover landing just after the TTL still executes the intent:
+     * the user waited the whole TTL for this channel, and expiring at
+     * the dispatch check after a successful takeover (real-device log
+     * 2026-12-28 01:13:20 taken over, 01:13:21 intent expired) throws
+     * away exactly the tap the probing was for. */
+    const val QUEUED_INTENT_TAKEOVER_GRACE_MS = 120_000L
 
     /** Playback/idle/window monitor cadence while a coexistence session is active. */
     const val MONITOR_INTERVAL_MS = 1_000L
@@ -107,6 +137,27 @@ internal object CoexistencePolicy {
 
     fun queuedIntentExpired(nowMs: Long, queuedAtMs: Long): Boolean =
         nowMs - queuedAtMs > QUEUED_INTENT_TTL_MS
+
+    /** Expired beyond the post-takeover dispatch grace. */
+    fun queuedIntentExpiredBeyondGrace(nowMs: Long, queuedAtMs: Long): Boolean =
+        nowMs - queuedAtMs > QUEUED_INTENT_TTL_MS + QUEUED_INTENT_TAKEOVER_GRACE_MS
+
+    /**
+     * Rate-limit gate for coexistence logs. A null last-logged time must
+     * log immediately; the previous `now - Long.MIN_VALUE` arithmetic
+     * overflowed negative, so window/force logs never printed at all.
+     */
+    fun shouldLogCoexistence(
+        nowMs: Long,
+        lastLoggedAtMs: Long?,
+        minIntervalMs: Long,
+    ): Boolean = lastLoggedAtMs == null || nowMs - lastLoggedAtMs >= minIntervalMs
+
+    /** Wait before the next probe so attempts start about every
+     * [FORCE_TAKEOVER_RETRY_MS]; an attempt that already overran the
+     * cadence retries immediately. */
+    fun forceProbeWaitMs(attemptStartedAtMs: Long, nowMs: Long): Long =
+        (FORCE_TAKEOVER_RETRY_MS - (nowMs - attemptStartedAtMs)).coerceAtLeast(0L)
 
     /** A yield-window is due after holding, unless a tap just happened. */
     fun yieldWindowDue(

@@ -51,8 +51,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.hyperears.R
 import dev.hyperears.integration.EarbudAdapterGroup
-import dev.hyperears.root.RootAction
-import dev.hyperears.root.RootActionState
 import dev.hyperears.settings.BatteryReminderThreshold
 import dev.hyperears.settings.HeadsetConnectionPresentation
 import dev.hyperears.settings.ModuleSettings
@@ -74,11 +72,8 @@ fun SettingsScreen(
     listState: LazyListState,
     settings: ModuleSettings,
     autoCheckUpdates: Boolean,
-    rootAvailable: Boolean?,
-    rootActionState: RootActionState,
     onSettingsChanged: (ModuleSettings) -> Unit,
     onAutoCheckUpdatesChanged: (Boolean) -> Unit,
-    onRunRootAction: (RootAction) -> Unit,
     uiPreferences: UiPreferences,
     onUiPreferencesChanged: (UiPreferences) -> Unit,
     onOpenAppearance: () -> Unit,
@@ -225,29 +220,6 @@ fun SettingsScreen(
                     detail = stringResource(R.string.adapters_detailed_logs_and_log_export),
                     onClick = onOpenDebug,
                 )
-            }
-        }
-        item(key = "quick-actions-header") {
-            style.Section(stringResource(R.string.quick_controls))
-        }
-        item(key = "quick-actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                style.Requirement(rootAvailable, R.string.root_permission_required)
-                style.Group {
-                    RootAction.entries.forEachIndexed { index, action ->
-                        style.Action(
-                            title = action.title,
-                            detail = action.detail,
-                            available = rootAvailable == true,
-                            running = rootActionState is RootActionState.Running &&
-                                rootActionState.action == action,
-                            onClick = { onRunRootAction(action) },
-                        )
-                        if (index != RootAction.entries.lastIndex) {
-                            style.Divider()
-                        }
-                    }
-                }
             }
         }
     }

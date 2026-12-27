@@ -10,6 +10,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -48,6 +51,7 @@ import dev.hyperears.ui.theme.UiStyle
 import dev.hyperears.update.ReleaseInfo
 import dev.hyperears.update.UpdateCheckResult
 import dev.hyperears.update.UpdateCheckUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -92,12 +96,32 @@ fun HyperEarsApp(
                             val dashboard = dashboardState(sessions, runtime)
                             when (uiPreferences.style) {
                                 UiStyle.MIUIX -> MiuixDashboardScreen(
-                                    dashboard, onRefresh, onSetNoiseMode, onEdifierControl,
-                                    onRequestSessionHistory, inset,
+                                    dashboard, onRefresh,
+                                    restartingHookProcesses = rootActionState.screenState().value.let {
+                                        it is RootActionState.Running &&
+                                            it.action == RootAction.RESTART_HOOK_PROCESSES
+                                    },
+                                    onRestartHookProcesses = {
+                                        onRunRootAction(RootAction.RESTART_HOOK_PROCESSES)
+                                    },
+                                    onSetNoiseMode = onSetNoiseMode,
+                                    onEdifierControl = onEdifierControl,
+                                    onRequestSessionHistory = onRequestSessionHistory,
+                                    bottomContentPadding = inset,
                                 )
                                 UiStyle.MATERIAL3 -> DashboardScreen(
-                                    dashboard, onRefresh, onSetNoiseMode, onEdifierControl,
-                                    onRequestSessionHistory, inset,
+                                    dashboard, onRefresh,
+                                    restartingHookProcesses = rootActionState.screenState().value.let {
+                                        it is RootActionState.Running &&
+                                            it.action == RootAction.RESTART_HOOK_PROCESSES
+                                    },
+                                    onRestartHookProcesses = {
+                                        onRunRootAction(RootAction.RESTART_HOOK_PROCESSES)
+                                    },
+                                    onSetNoiseMode = onSetNoiseMode,
+                                    onEdifierControl = onEdifierControl,
+                                    onRequestSessionHistory = onRequestSessionHistory,
+                                    bottomContentPadding = inset,
                                 )
                             }
                         }
@@ -105,11 +129,8 @@ fun HyperEarsApp(
                             listState = settingsScroll,
                             settings = settings.screenState().value,
                             autoCheckUpdates = autoCheckUpdates.screenState().value,
-                            rootAvailable = rootAvailable.screenState().value,
-                            rootActionState = rootActionState.screenState().value,
                             onSettingsChanged = onSettingsChanged,
                             onAutoCheckUpdatesChanged = onAutoCheckUpdatesChanged,
-                            onRunRootAction = onRunRootAction,
                             uiPreferences = uiPreferences,
                             onUiPreferencesChanged = onUiPreferencesChanged,
                             onOpenAppearance = { stack.open(AppRoute.Home, AppRoute.Appearance) },
@@ -214,7 +235,19 @@ private fun dashboardState(
     val devices by sessions.screenState()
     val status by runtime.screenState()
     val sorted = remember(devices) { devices.sessions.values.sortedBy { it.state.deviceName.orEmpty() } }
-    return remember(sorted, status) { DashboardUiState(sorted, status) }
+    // Tick once a second while a takeover is running so the home card
+    // shows 「接管中…已等待 Xs」 counting up; idle otherwise.
+    val takingOver = sorted.any { it.state.takeoverInProgress }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(takingOver) {
+        while (takingOver) {
+            nowMillis = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    return remember(sorted, status, nowMillis) {
+        DashboardUiState(sorted, status, nowMillis)
+    }
 }
 
 @Composable

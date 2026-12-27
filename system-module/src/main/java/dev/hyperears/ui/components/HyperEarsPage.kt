@@ -1,5 +1,6 @@
 package dev.hyperears.ui.components
 
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -30,6 +31,7 @@ fun HyperEarsPage(
     title: String,
     modifier: Modifier = Modifier,
     onNavigateBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues, TopAppBarScrollBehavior) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -51,6 +53,7 @@ fun HyperEarsPage(
                         }
                     }
                 },
+                actions = actions,
                 scrollBehavior = scrollBehavior,
             )
         },

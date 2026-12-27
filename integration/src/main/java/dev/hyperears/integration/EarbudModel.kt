@@ -256,6 +256,18 @@ data class EarbudState(
     val retainedCasePercent: Int? = null,
     /** A manual tap here is force-taking-over from the other device. */
     val takeoverInProgress: Boolean = false,
+    /** Wall-clock start of the current takeover, for the waited-seconds label. */
+    val takeoverStartedAtMillis: Long? = null,
+    /**
+     * Version of the module code running in the producing (Bluetooth)
+     * process. 0/null means the producer predates this field: after a
+     * cover-install the hooked process keeps running the old build
+     * until it restarts, and the UI must say so instead of silently
+     * testing stale code (2026-12-28: Bluetooth process still on
+     * v0.7.2 while v0.7.4 was installed).
+     */
+    val producerVersionCode: Int = 0,
+    val producerVersionName: String? = null,
 ) {
     /** Read-only standard feature projections used by platform bridges and generic UI. */
     val battery: EarbudBattery
@@ -714,6 +726,17 @@ value class MiLinkCardPresentationId(
  */
 interface ProtocolSession {
     fun initialReadCommands(): List<ByteArray>
+
+    /**
+     * Minimal read-only query repeated while probing a single-owner
+     * channel held by the other paired device (force-takeover /
+     * reclaim / occupied re-probe). One short frame re-sent inside the
+     * handshake wait catches the holder's yield-window far better than
+     * the full initial query set sent once. Empty = probe with the
+     * initial commands. A reply to the probe must publish
+     * [ProtocolEvent.HandshakeAccepted] like any initial reply.
+     */
+    fun coexistenceProbeCommands(): List<ByteArray> = emptyList()
     fun encode(request: ControlRequest): List<ByteArray>
 
     /**

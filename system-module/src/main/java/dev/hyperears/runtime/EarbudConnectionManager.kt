@@ -480,6 +480,7 @@ internal class EarbudConnectionManager(
                 lifecycle = update.lifecycle,
                 features = update.runtime.features,
                 takeoverInProgress = update.takeoverInProgress,
+                takeoverStartedAtMillis = update.takeoverStartedAtMillis,
             )
             val notice = when {
                 !projected.sessionActive || update.lifecycle.externalControlApp != null ->

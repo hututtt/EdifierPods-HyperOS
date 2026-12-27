@@ -23,6 +23,7 @@ import dev.hyperears.integration.NoiseMode
 import dev.hyperears.integration.TransportKind
 import dev.hyperears.integration.PrivateTransportState
 import dev.hyperears.integration.ProtocolHandshakeState
+import dev.hyperears.BuildConfig
 import dev.hyperears.integration.SystemProfileState
 
 object ModuleContract {
@@ -86,6 +87,9 @@ object ModuleContract {
     private const val EXTRA_REVISION = "revision"
     private const val EXTRA_RETAINED_CASE_PERCENT = "retained_case_percent"
     private const val EXTRA_TAKEOVER_IN_PROGRESS = "takeover_in_progress"
+    private const val EXTRA_TAKEOVER_STARTED_AT = "takeover_started_at"
+    private const val EXTRA_PRODUCER_VERSION_CODE = "producer_version_code"
+    private const val EXTRA_PRODUCER_VERSION_NAME = "producer_version_name"
     private const val EXTRA_CONSUMER_PROCESS = "consumer_process"
     private const val EXTRA_BRIDGE_STAGE = "bridge_stage"
     private const val EXTRA_BRIDGE_OBSERVED_AT = "bridge_observed_at"
@@ -350,6 +354,13 @@ object ModuleContract {
         putExtra(EXTRA_REVISION, state.revision)
         putExtra(EXTRA_RETAINED_CASE_PERCENT, state.retainedCasePercent ?: -1)
         putExtra(EXTRA_TAKEOVER_IN_PROGRESS, state.takeoverInProgress)
+        putExtra(EXTRA_TAKEOVER_STARTED_AT, state.takeoverStartedAtMillis ?: 0L)
+        // The producing process stamps its own build: a hooked process
+        // that survived a cover-install keeps broadcasting with the old
+        // version (or, pre-field builds, with no stamp at all), which
+        // the UI surfaces as a stale-process warning.
+        putExtra(EXTRA_PRODUCER_VERSION_CODE, BuildConfig.VERSION_CODE)
+        putExtra(EXTRA_PRODUCER_VERSION_NAME, BuildConfig.VERSION_NAME)
         putExtra(EXTRA_FEATURE_STATE_ENVELOPE, FeatureStateTransport.encode(state.features))
     }
 
@@ -367,6 +378,10 @@ object ModuleContract {
             revision = getLongExtra(EXTRA_REVISION, 0),
             retainedCasePercent = getIntExtra(EXTRA_RETAINED_CASE_PERCENT, -1).takeIf { it in 0..100 },
             takeoverInProgress = getBooleanExtra(EXTRA_TAKEOVER_IN_PROGRESS, false),
+            takeoverStartedAtMillis = getLongExtra(EXTRA_TAKEOVER_STARTED_AT, 0L)
+                .takeIf { it > 0L },
+            producerVersionCode = getIntExtra(EXTRA_PRODUCER_VERSION_CODE, 0),
+            producerVersionName = getStringExtra(EXTRA_PRODUCER_VERSION_NAME),
         )
     }
 

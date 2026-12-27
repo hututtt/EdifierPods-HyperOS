@@ -400,11 +400,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runRootAction(action: RootAction) {
-        if (rootAvailable.value != true) return
+        if (rootActionState.value is RootActionState.Running) return
+        if (rootAvailable.value != true) {
+            Toast.makeText(
+                this,
+                localizedText(R.string.root_permission_required),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
         rootActionState.value = RootActionState.Running(action)
+        Toast.makeText(
+            this,
+            localizedText(R.string.restarting_hook_processes),
+            Toast.LENGTH_SHORT,
+        ).show()
         activityScope.launch {
             val result = RootCommandRunner.run(action)
             rootActionState.value = result
+            Toast.makeText(
+                this@MainActivity,
+                localizedText(
+                    if (result.success) {
+                        R.string.hook_processes_restarted
+                    } else {
+                        R.string.hook_processes_restart_failed
+                    },
+                ),
+                Toast.LENGTH_LONG,
+            ).show()
             AppDiagnosticLog.record(
                 context = this@MainActivity,
                 enabled = settings.value.diagnosticLogging,

@@ -2,6 +2,7 @@ package dev.hyperears.ui.dashboard
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,8 +17,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,12 +57,38 @@ import dev.hyperears.ui.theme.isHyperEarsDarkTheme
 fun DashboardScreen(
     uiState: DashboardUiState,
     onRefresh: () -> Unit,
+    restartingHookProcesses: Boolean = false,
+    onRestartHookProcesses: () -> Unit = {},
     onSetNoiseMode: (address: String, sessionToken: String, mode: NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRequestSessionHistory: (address: String, sessionToken: String) -> Unit,
     bottomContentPadding: Dp = 0.dp,
 ) {
-    HyperEarsPage(title = stringResource(R.string.app_name)) { pagePadding, scrollBehavior ->
+    HyperEarsPage(
+        title = stringResource(R.string.app_name),
+        actions = {
+            // One-tap circular restart (MiLink + Bluetooth hosts), like
+            // the OnePlus home refresh button: makes a cover-installed
+            // build take effect without hunting through settings.
+            FilledTonalIconButton(
+                onClick = onRestartHookProcesses,
+                enabled = !restartingHookProcesses,
+                modifier = Modifier.padding(end = 8.dp),
+            ) {
+                if (restartingHookProcesses) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.restart_hook_processes),
+                    )
+                }
+            }
+        },
+    ) { pagePadding, scrollBehavior ->
         LazyColumn(
             state = rememberLazyListState(),
             modifier = Modifier.fillMaxSize().padding(pagePadding).nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -123,6 +153,15 @@ private fun RuntimeCard(uiState: DashboardUiState, onRefresh: () -> Unit) {
             Text(uiState.runtimeTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(uiState.runtimeSummary, style = MaterialTheme.typography.bodyMedium)
+            uiState.staleProducerWarning?.let { warning ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    warning,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             Spacer(Modifier.height(28.dp))
             Text(uiState.runtimeCounts, style = MaterialTheme.typography.bodyMedium)
         }

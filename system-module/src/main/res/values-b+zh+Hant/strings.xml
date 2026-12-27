@@ -61,7 +61,6 @@
     <string name="control_status">接管狀態</string>
     <string name="control_unavailable">無法控制</string>
     <string name="control_yielded">已退避</string>
-    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · 基於 HyperEars (GPL-3.0) 二改\n產品名稱與商標歸各自權利人所有。</string>
     <string name="current_mode">當前模式</string>
     <string name="current_selection">當前選項</string>
     <string name="dailing">戴靈 / DAILING</string>
@@ -372,7 +371,15 @@
     <string name="control_yielded_idle">閒置已讓出控制</string>
     <string name="control_yielded_idle_detail">本機閒置且未播放，已釋放控制給另一台裝置；點任意控件或在本機播放即可接管。</string>
     <string name="control_queued_other_device">另一台裝置控制中，已排隊，接管後生效</string>
+    <string name="restart_hook_processes">重啟 MiLink 與藍牙服務</string>
+    <string name="restart_hook_processes_summary">重載 MiLink、藍牙與系統耳機服務，讓已安裝的模組版本真正生效</string>
+    <string name="restarting_hook_processes">正在重啟 MiLink 與藍牙服務…</string>
+    <string name="hook_processes_restarted">MiLink 與藍牙服務已重啟；如需請重連耳機</string>
+    <string name="hook_processes_restart_failed">重啟未完全成功；請確認 root 後重試</string>
     <string name="control_taking_over">接管中…</string>
+    <string name="control_taking_over_waited">接管中…已等待 %1$ds</string>
+    <string name="stale_hook_process_unknown_version">舊版</string>
+    <string name="stale_hook_process_warning">藍牙程序仍在執行 %1$s，v%2$s 尚未生效；請重啟手機（或重啟藍牙程序）後再測。</string>
     <string name="control_takeover_done">已接管控制</string>
     <string name="control_takeover_failed">接管失敗，另一台裝置仍在控制</string>
     <string name="event_control_occupied">另一台裝置占用耳機控制</string>

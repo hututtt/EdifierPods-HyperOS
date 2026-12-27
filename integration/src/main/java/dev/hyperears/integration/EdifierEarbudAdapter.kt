@@ -468,6 +468,17 @@ private class EdifierProtocolSession(
         }
     }
 
+    override fun coexistenceProbeCommands(): List<ByteArray> =
+        // Single ANC-state query: its reply resolves the dynamic dialect
+        // and publishes the handshake, and it is cheap enough to repeat
+        // every 250ms inside a probe attempt. Only the coexistence
+        // model (advancedControls) probes this way.
+        if (configuration.advancedControls && configuration.ancDialects.isNotEmpty()) {
+            listOf(EdifierWireCodec.queryAnc)
+        } else {
+            emptyList()
+        }
+
     override fun encode(request: ControlRequest): List<ByteArray> = when {
         request === StandardControlRequest.Refresh -> buildList {
             if (configuration.advancedControls && !capabilitiesComplete()) {

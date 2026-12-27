@@ -73,13 +73,5 @@ fun MiuixAboutScreen(
                 )
             }
         }
-        item(key = "copyright") {
-            Text(
-                text = stringResource(R.string.copyright_notice),
-                modifier = Modifier.padding(horizontal = 12.dp),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
     }
 }

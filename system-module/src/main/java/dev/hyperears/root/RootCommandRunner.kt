@@ -19,6 +19,15 @@ enum class RootAction(
     val verificationSuccess: (String) -> Boolean,
 ) {
 
+    /** One-tap home action: reload MiLink plus both Bluetooth hosts so a
+     * cover-installed module build actually takes effect everywhere. */
+    RESTART_HOOK_PROCESSES(
+        titleRes = R.string.restart_hook_processes,
+        detailRes = R.string.restart_hook_processes_summary,
+        command = "am force-stop com.milink.service; " + BluetoothRootCommands.restart,
+        verificationCommand = "settings get global bluetooth_on",
+        verificationSuccess = { it.trim() == "1" },
+    ),
     RESTART_MILINK(
         titleRes = R.string.restart_milink,
         detailRes = R.string.restart_milink_summary,

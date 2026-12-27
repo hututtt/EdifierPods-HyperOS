@@ -63,7 +63,6 @@
     <string name="control_status">Control status</string>
     <string name="control_unavailable">Control unavailable</string>
     <string name="control_yielded">Control yielded</string>
-    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · Fork of HyperEars (GPL-3.0)\nProduct names and trademarks belong to their respective owners.</string>
     <string name="current_mode">Current mode</string>
     <string name="current_selection">Current selection</string>
     <string name="dailing">DAILING</string>
@@ -390,7 +389,15 @@
     <string name="control_yielded_idle">Control yielded while idle</string>
     <string name="control_yielded_idle_detail">Idle with no local playback, so control was released for the other device. Tap a control or play audio here to take over.</string>
     <string name="control_queued_other_device">Other device is controlling the earbuds — queued, will apply after takeover</string>
+    <string name="restart_hook_processes">Restart MiLink &amp; Bluetooth services</string>
+    <string name="restart_hook_processes_summary">Reloads MiLink plus the Bluetooth and system headset services so the installed module build takes effect</string>
+    <string name="restarting_hook_processes">Restarting MiLink &amp; Bluetooth services…</string>
+    <string name="hook_processes_restarted">MiLink &amp; Bluetooth services restarted; reconnect the earbuds if needed</string>
+    <string name="hook_processes_restart_failed">Restart did not finish cleanly; check root and retry</string>
     <string name="control_taking_over">Taking over control…</string>
+    <string name="control_taking_over_waited">Taking over control… waited %1$ds</string>
+    <string name="stale_hook_process_unknown_version">an older build</string>
+    <string name="stale_hook_process_warning">Bluetooth process still runs %1$s, so v%2$s is not active yet. Reboot the phone (or restart the Bluetooth process), then retry.</string>
     <string name="control_takeover_done">Control taken over</string>
     <string name="control_takeover_failed">Takeover failed — the other device still controls the earbuds</string>
     <string name="event_control_occupied">Other device holds earbud control</string>

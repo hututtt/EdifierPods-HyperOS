@@ -1,5 +1,6 @@
 package dev.hyperears.ui.components
 
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,6 +57,7 @@ internal fun MiuixHyperEarsPage(
     top: Dp = 12.dp,
     bottom: Dp = 12.dp,
     spacing: Dp = 12.dp,
+    actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val scroll = MiuixScrollBehavior()
@@ -93,6 +95,7 @@ internal fun MiuixHyperEarsPage(
                 backdrop = listBackdrop,
                 bandBrush = headerBand,
                 bandOverhang = 22.dp,
+                actions = actions,
                 navigationIcon = {
                     if (onNavigateBack != null) {
                         GlassIconButton(onClick = onNavigateBack) {

@@ -41,6 +41,10 @@ import dev.hyperears.ui.edifier.EdifierAdvancedSection
 import dev.hyperears.ui.theme.UiStyle
 import dev.hyperears.ui.theme.isHyperEarsDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -54,12 +58,35 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 fun MiuixDashboardScreen(
     uiState: DashboardUiState,
     onRefresh: () -> Unit,
+    restartingHookProcesses: Boolean = false,
+    onRestartHookProcesses: () -> Unit = {},
     onSetNoiseMode: (address: String, sessionToken: String, mode: NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRequestSessionHistory: (address: String, sessionToken: String) -> Unit,
     bottomContentPadding: Dp = 0.dp,
 ) {
-    MiuixHyperEarsPage(title = stringResource(R.string.app_name), bottom = bottomContentPadding) {
+    MiuixHyperEarsPage(
+        title = stringResource(R.string.app_name),
+        bottom = bottomContentPadding,
+        actions = {
+            GlassIconButton(
+                onClick = { if (!restartingHookProcesses) onRestartHookProcesses() },
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(
+                        MiuixIcons.Symbol.Refresh,
+                        defaultSize = 24.dp,
+                    ),
+                    contentDescription = stringResource(R.string.restart_hook_processes),
+                    tint = if (restartingHookProcesses) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        },
+    ) {
         item(key = "runtime") { MiuixRuntimeCard(uiState, onRefresh) }
         item(key = "devices") { MiuixSectionTitle(stringResource(R.string.devices)) }
         if (uiState.deviceCards.isEmpty()) {
@@ -129,6 +156,15 @@ private fun MiuixRuntimeCard(uiState: DashboardUiState, onRefresh: () -> Unit) {
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                 )
+                uiState.staleProducerWarning?.let { warning ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = warning,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFD64541),
+                    )
+                }
                 Spacer(Modifier.height(36.dp))
                 Text(
                     text = uiState.runtimeCounts,

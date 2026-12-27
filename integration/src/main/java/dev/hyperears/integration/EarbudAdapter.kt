@@ -153,6 +153,10 @@ abstract class EarbudAdapter(
 
     protected open fun createProtocolSession(): ProtocolSession = StandardBluetoothProtocolSession()
 
+    /** Minimal probe query for single-owner channel probing; see ProtocolSession. */
+    fun coexistenceProbeCommands(): List<ByteArray> =
+        if (privateProtocolRequired) protocolSession.coexistenceProbeCommands() else emptyList()
+
     /** Begins the one adapter-owned protocol confirmation phase. */
     fun beginHandshake(): AdapterIoResult {
         if (!privateProtocolRequired) {

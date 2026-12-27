@@ -61,7 +61,6 @@
     <string name="control_status">제어 상태</string>
     <string name="control_unavailable">제어 불가</string>
     <string name="control_yielded">제어권 양보됨</string>
-    <string name="copyright_notice">© 2026 EdifierPods-HyperOS · HyperEars (GPL-3.0) 포크\n제품명과 상표는 각 권리자에게 있습니다.</string>
     <string name="current_mode">현재 모드</string>
     <string name="current_selection">현재 선택</string>
     <string name="dailing">DAILING</string>
