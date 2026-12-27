@@ -611,10 +611,19 @@ internal class EarbudDeviceSession(
     private suspend fun runConnectionCycle() {
         val recovery = ConnectionRecovery()
         var occupiedFailures = 0
-        updateLifecycle(
-            privateTransport = PrivateTransportState.CONNECTING,
-            protocolHandshake = adapter.initialHandshakeState(),
-        )
+        // While occupied/yielded/taking over, keep the published
+        // lifecycle (OTHER_DEVICE + 接管中) untouched: flipping to
+        // CONNECTING here and CONNECTED per probe attempt made the
+        // card flicker every attempt. Only a confirmed handshake
+        // flips ownership back to MODULE (onChannelTakenOver).
+        if (!coexistence || !(channelOccupied || yieldedIdle ||
+                yieldWindowOpen || reclaimPending || takeoverInProgress)
+        ) {
+            updateLifecycle(
+                privateTransport = PrivateTransportState.CONNECTING,
+                protocolHandshake = adapter.initialHandshakeState(),
+            )
+        }
         cancelDiscoveryOnce()
 
         while (
@@ -706,7 +715,10 @@ internal class EarbudDeviceSession(
                         "yield-window",
                         "yield-window close, reclaiming " +
                             "address=${maskBluetoothAddress(address)}",
-                        minIntervalMs = 20_000L,
+                        // Window open/close always log: a holder whose
+                        // cycle died is otherwise indistinguishable
+                        // from rate-limited silence.
+                        minIntervalMs = 0L,
                     )
                     if (closed.get() || externalControlApp != null) return
                     if (yieldedIdle) continue
@@ -758,9 +770,9 @@ internal class EarbudDeviceSession(
                             nowMs, forceTakeoverUntilMs,
                         )
                     ) {
-                        // Attempt-start cadence, not attempt-end + retry:
-                        // end-plus-retry stretched every probe round well
-                        // past the holder's window phase.
+                        // Immediate next round after a normal attempt
+                        // (long-lived socket, see policy); the wait is
+                        // only an instant-failure spin floor.
                         CoexistencePolicy.forceProbeWaitMs(attemptStartedAtMs, nowMs)
                     } else {
                         CoexistencePolicy.reprobeDelayMs(occupiedFailures - 1)
@@ -829,10 +841,11 @@ internal class EarbudDeviceSession(
     /**
      * Force-takeover: whoever operates (manual tap = highest priority, or
      * unsuppressed local playback) gets control. Wakes the re-probe
-     * immediately and rebuilds a fresh primary-endpoint SPP probe about
-     * every [CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS] to catch the
-     * holder's yield-window, continuously until the intent confirms or
-     * its TTL expires — no sparse fallback while an intent is pending.
+     * immediately; each primary-endpoint SPP probe socket then stays
+     * alive across the holder's release instant (query re-sent inside
+     * the attempt) and the next attempt starts as soon as one ends,
+     * continuously until the intent confirms or its TTL expires — no
+     * sparse fallback while an intent is pending.
      */
     private fun requestTakeover(reason: String) {
         forceTakeoverUntilMs = SystemClock.elapsedRealtime() +
@@ -1068,7 +1081,9 @@ internal class EarbudDeviceSession(
                                 "after ${CoexistencePolicy.YIELD_WINDOW_HOLD_MS}ms hold " +
                                 "playback=$playback " +
                                 "address=${maskBluetoothAddress(address)}",
-                            minIntervalMs = 20_000L,
+                            // Always log (see window-close): silence
+                            // must mean the cycle is dead.
+                            minIntervalMs = 0L,
                         )
                         channel?.close()
                     }
@@ -1212,6 +1227,7 @@ internal class EarbudDeviceSession(
             logCoexistence(
                 "reclaim",
                 "reclaim after yield-window address=${maskBluetoothAddress(address)}",
+                minIntervalMs = 0L,
             )
         } else if (!channelOccupied && !yieldedIdle) {
             if (queuedIntent == null) return
@@ -1220,9 +1236,13 @@ internal class EarbudDeviceSession(
             yieldedIdle = false
             forceTakeoverUntilMs = 0L
             playbackSuppressedUntilMs = 0L
-            if (lifecycle.controlOwnership != ControlOwnership.MODULE) {
-                updateLifecycle(controlOwnership = ControlOwnership.MODULE)
-            }
+            // Handshake just confirmed: this is the first moment the
+            // published lifecycle may leave OTHER_DEVICE/接管中.
+            updateLifecycle(
+                privateTransport = PrivateTransportState.CONNECTED,
+                protocolHandshake = adapter.readyHandshakeState(),
+                controlOwnership = ControlOwnership.MODULE,
+            )
             eventHistory.record(SessionEventKind.CONTROL_TAKEOVER, adapter.displayName)
             ModuleLog.info(
                 COMPONENT,
@@ -1276,16 +1296,16 @@ internal class EarbudDeviceSession(
         var lastError: Throwable? = null
         // Probing a single-owner channel (force-takeover, reclaim after
         // our yield-window, or occupied re-probe) uses ONLY the primary
-        // endpoint with short deadlines and a repeated minimal query.
-        // Trying the fallback endpoint too, at the normal 150ms query
-        // pacing and 2.5s handshake deadline, stretched each attempt to
-        // ~4.5s against the holder's 3s window and phase-missed it
+        // endpoint and a repeated minimal query. Trying the fallback
+        // endpoint too, at the normal 150ms query pacing, stretched
+        // each attempt to ~4.5s and phase-missed the holder's window
         // repeatedly (real-device log 2026-12-28 01:16, stale v0.7.2
-        // Bluetooth process). Every attempt is a fresh socket: if only
-        // a new connection can become owner, the next attempt is at
-        // most one cadence away; if an existing socket becomes owner
-        // when the holder releases, the repeated probe query catches
-        // it inside the same attempt.
+        // Bluetooth process). The force-probe socket is long-lived
+        // (2.5s handshake wait, query re-sent every 250ms) so it spans
+        // the holder's release instant; the old ~1s connect/timeout
+        // churn got zero frames for minutes (2026-12-28 02:02-02:05).
+        // Each new attempt is still a fresh socket, in case only a new
+        // connection can become owner.
         val probing = coexistence && (
             reclaimPending || channelOccupied ||
                 CoexistencePolicy.forceTakeoverActive(
@@ -1314,6 +1334,17 @@ internal class EarbudDeviceSession(
                     job.ensureActive()
                     if (closed.get() || externalControlApp != null) throw CancellationException("session ended")
                     adapter.resetProtocolSession()
+                    if (coexistence) {
+                        // Keep cached rendering stable while probing:
+                        // a snapshot published mid-attempt (tap,
+                        // battery) must not show blanked features.
+                        cachedEvidence?.let { cached ->
+                            adapter.restoreCachedEvidence(
+                                cached.capabilities, cached.noiseModes,
+                                cached.features,
+                            )
+                        }
+                    }
                     channel = candidate
                 }
                 // withIoDeadline closes the socket when it wins, which
@@ -1330,10 +1361,25 @@ internal class EarbudDeviceSession(
                 ) { connect() }
                 connectMs = SystemClock.elapsedRealtime() - attemptStartedAtMs
                 if (!owns(candidate)) throw CancellationException("superseded connection")
-                updateLifecycle(
-                    privateTransport = PrivateTransportState.CONNECTED,
-                    protocolHandshake = adapter.initialHandshakeState(),
-                )
+                if (probing) {
+                    // Do not publish CONNECTED before the handshake:
+                    // every probe attempt flipped the lifecycle
+                    // RECOVERING->CONNECTED->RECOVERING and the card
+                    // flickered while OTHER_DEVICE/接管中 should render
+                    // stably from cache. Reset only the internal
+                    // handshake state (unpublished) so the await/repeat
+                    // logic still requires fresh evidence; ownership
+                    // flips to MODULE in onChannelTakenOver once the
+                    // handshake confirms.
+                    setLifecycle(
+                        protocolHandshake = adapter.initialHandshakeState(),
+                    )
+                } else {
+                    updateLifecycle(
+                        privateTransport = PrivateTransportState.CONNECTED,
+                        protocolHandshake = adapter.initialHandshakeState(),
+                    )
+                }
                 probeStarted = true
                 val initial = beginHandshake()
                 val probeCommands = if (probing) {

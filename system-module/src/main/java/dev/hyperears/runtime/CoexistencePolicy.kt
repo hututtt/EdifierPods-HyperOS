@@ -8,20 +8,29 @@ package dev.hyperears.runtime
  * manually recently; the idle side yields instead of fighting.
  *
  * Mechanism (parameters must match on both forks):
- * - The holder voluntarily releases the SPP channel for a short
+ * - The holder voluntarily releases the SPP channel for a long
  *   yield-window after every [YIELD_WINDOW_HOLD_MS] of holding
- *   (hold 6s + window 4s = 10s cycle, also while playing / in manual
+ *   (hold 3s + release 7s = 10s cycle, also while playing / in manual
  *   override), then reclaims it if nobody took over. Rendering stays on
  *   cached evidence during the window, so the card does not flicker.
+ *   The release is deliberately the long half of the cycle: with the
+ *   old 6s/4s split the tapping side's ~1s socket churn (connect
+ *   ~200ms + 800ms handshake timeout, fresh socket every attempt,
+ *   zero frames for minutes — real-device log 2026-12-28 02:02-02:05)
+ *   apparently saturated the headset SPP service / kept missing the
+ *   release instant, so a 7s release plus a long-lived probe socket
+ *   (below) gives the tapper a wide, quiet target.
  * - The tapping side force-takes-over: the intent is queued
- *   ([QUEUED_INTENT_TTL_MS]) and a fresh SPP probe (primary endpoint
- *   only, connect/handshake deadlines <= [FORCE_HANDSHAKE_TIMEOUT_MS],
- *   probe query re-sent inside the attempt) is rebuilt about every
- *   [FORCE_TAKEOVER_RETRY_MS] for as long as the intent is unconfirmed,
- *   until it confirms or the TTL expires. There is no sparse
- *   15/30/60s fallback while an intent is pending: sparse probes kept
- *   phase-missing the holder's window (real-device log 2026-12-28,
- *   dual-endpoint attempts of ~4.5s against a 3s window).
+ *   ([QUEUED_INTENT_TTL_MS]) and an SPP probe (primary endpoint only)
+ *   is kept alive for [FORCE_HANDSHAKE_TIMEOUT_MS] with the probe
+ *   query re-sent every [PROBE_QUERY_REPEAT_MS] inside the attempt, so
+ *   one socket spans the holder's release instant instead of a fresh
+ *   connect/disconnect every second. The next attempt starts
+ *   immediately when one ends, for as long as the intent is
+ *   unconfirmed, until it confirms or the TTL expires. There is no
+ *   sparse 15/30/60s fallback while an intent is pending: sparse
+ *   probes kept phase-missing the holder's window (real-device log
+ *   2026-12-28, dual-endpoint attempts of ~4.5s against a 3s window).
  * - A manual tap overrides for [MANUAL_OVERRIDE_MS]: windows still open,
  *   but the other side's playback must not steal control back. The
  *   holder therefore force-reclaims once after losing a window while its
@@ -38,31 +47,39 @@ internal object CoexistencePolicy {
     private val reprobeDelaysMs = longArrayOf(15_000, 30_000, 60_000)
 
     /** Hold the channel this long, then open a yield-window. */
-    const val YIELD_WINDOW_HOLD_MS = 6_000L
+    const val YIELD_WINDOW_HOLD_MS = 3_000L
 
     /** Voluntary release length; reclaim afterwards if nobody took over. */
-    const val YIELD_WINDOW_MS = 4_000L
+    const val YIELD_WINDOW_MS = 7_000L
 
     /** Do not open a window right after a tap; let write/readback settle. */
     const val YIELD_WINDOW_MANUAL_DEFER_MS = 4_000L
 
-    /** Force-takeover: start a fresh probe about this often
-     * (attempt-start to attempt-start) while an intent is pending. */
-    const val FORCE_TAKEOVER_RETRY_MS = 800L
+    /** Force-takeover: the next probe starts immediately when an
+     * attempt ends. This floor only bounds instant-failure spin
+     * (socket creation/connect throwing immediately); a normal
+     * attempt (connect + [FORCE_HANDSHAKE_TIMEOUT_MS] wait) is far
+     * longer, so it never delays the next round. */
+    const val FORCE_PROBE_MIN_PERIOD_MS = 250L
 
     /** Force probing runs until the intent confirms or its TTL expires;
      * the force window therefore spans the whole intent TTL instead of
      * lapsing into the sparse re-probe after 30s. */
     const val FORCE_TAKEOVER_WINDOW_MS = 600_000L // == QUEUED_INTENT_TTL_MS below
 
-    /** Handshake deadline while probing (force / reclaim / occupied
-     * re-probe): a probe whose query landed just before a yield-window
-     * must die and retry inside it, not sit silent across it. */
-    const val FORCE_HANDSHAKE_TIMEOUT_MS = 800L
+    /** Handshake deadline while force-probing / occupied re-probing:
+     * keep one socket alive across the holder's release instant,
+     * re-sending the probe query every [PROBE_QUERY_REPEAT_MS], instead
+     * of churning a fresh socket every ~1s (connect ~200ms + old 800ms
+     * deadline), which saturated/missed the release for minutes on a
+     * real device (2026-12-28 02:02-02:05, zero frames). */
+    const val FORCE_HANDSHAKE_TIMEOUT_MS = 2_500L
 
-    /** Reclaim uses the same deadline: the first reply after a query is
-     * normally tens of ms, so 800ms of silence is already evidence the
-     * peer took the window. */
+    /** Reclaim keeps the short deadline, unlike force probing: the
+     * first reply after a query is normally tens of ms, so 800ms of
+     * silence is already evidence the peer took the window, and a
+     * long-lived reclaim socket re-sending queries could catch the
+     * new holder's release and steal back unintentionally. */
     const val RECLAIM_HANDSHAKE_TIMEOUT_MS = 800L
 
     /** RFCOMM connect deadline while probing. The deadline closes the
@@ -72,8 +89,8 @@ internal object CoexistencePolicy {
 
     /** Re-send the probe query this often inside one handshake wait, so
      * a window opening mid-attempt still sees a fresh query on the
-     * already-connected socket. Fresh sockets are still rebuilt every
-     * attempt in case only a new connection can become owner. */
+     * already-connected socket. A fresh socket is still built for the
+     * next attempt in case only a new connection can become owner. */
     const val PROBE_QUERY_REPEAT_MS = 250L
 
     /** Own the channel this long without local playback before yielding. */
@@ -113,8 +130,8 @@ internal object CoexistencePolicy {
      * occupied and force-take-over again instead of losing the intent. */
     const val INTENT_CONFIRM_TIMEOUT_MS = 2_500L
 
-    /** Tighter initial-query pacing while force-probing, so one attempt
-     * fits the 1s cadence instead of stretching past the yield-window. */
+    /** Tighter initial-query pacing while force-probing, so the full
+     * state fetch after a probe reply lands quickly. */
     const val FORCE_INITIAL_COMMAND_GAP_MS = 50L
 
     fun reprobeDelayMs(consecutiveFailures: Int): Long =
@@ -153,11 +170,11 @@ internal object CoexistencePolicy {
         minIntervalMs: Long,
     ): Boolean = lastLoggedAtMs == null || nowMs - lastLoggedAtMs >= minIntervalMs
 
-    /** Wait before the next probe so attempts start about every
-     * [FORCE_TAKEOVER_RETRY_MS]; an attempt that already overran the
-     * cadence retries immediately. */
+    /** Wait before the next force probe: zero after a normal attempt
+     * (immediate next round); only an instant failure is held to the
+     * [FORCE_PROBE_MIN_PERIOD_MS] floor so it cannot spin. */
     fun forceProbeWaitMs(attemptStartedAtMs: Long, nowMs: Long): Long =
-        (FORCE_TAKEOVER_RETRY_MS - (nowMs - attemptStartedAtMs)).coerceAtLeast(0L)
+        (FORCE_PROBE_MIN_PERIOD_MS - (nowMs - attemptStartedAtMs)).coerceAtLeast(0L)
 
     /** A yield-window is due after holding, unless a tap just happened. */
     fun yieldWindowDue(

@@ -53,12 +53,14 @@ class CoexistencePolicyTest {
 
     @Test
     fun manualTapLeaseParametersMatchSharedMechanism() {
-        // Shared with the OnePlus fork: hold 6s + window 4s (10s cycle),
-        // continuous ~800ms probing until intent confirm / TTL.
-        assertEquals(6_000L, CoexistencePolicy.YIELD_WINDOW_HOLD_MS)
-        assertEquals(4_000L, CoexistencePolicy.YIELD_WINDOW_MS)
-        assertEquals(800L, CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS)
-        assertEquals(800L, CoexistencePolicy.FORCE_HANDSHAKE_TIMEOUT_MS)
+        // Shared with the OnePlus fork (v1.2.0): hold 3s + release 7s
+        // (10s cycle), long-lived 2.5s probe socket re-sending the
+        // query, immediate next attempt, until intent confirm / TTL.
+        assertEquals(3_000L, CoexistencePolicy.YIELD_WINDOW_HOLD_MS)
+        assertEquals(7_000L, CoexistencePolicy.YIELD_WINDOW_MS)
+        assertEquals(250L, CoexistencePolicy.FORCE_PROBE_MIN_PERIOD_MS)
+        assertEquals(2_500L, CoexistencePolicy.FORCE_HANDSHAKE_TIMEOUT_MS)
+        assertEquals(250L, CoexistencePolicy.PROBE_QUERY_REPEAT_MS)
         assertEquals(800L, CoexistencePolicy.RECLAIM_HANDSHAKE_TIMEOUT_MS)
         assertEquals(800L, CoexistencePolicy.FORCE_CONNECT_TIMEOUT_MS)
         assertEquals(
@@ -74,12 +76,12 @@ class CoexistencePolicyTest {
     @Test
     fun yieldWindowDueAfterHoldButDeferredRightAfterTap() {
         val base = 1_000_000L
-        assertFalse(CoexistencePolicy.yieldWindowDue(base + 5_999, base, base - 400_000))
-        assertTrue(CoexistencePolicy.yieldWindowDue(base + 6_000, base, base - 400_000))
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 2_999, base, base - 400_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 3_000, base, base - 400_000))
         // Window still opens during manual override, just not on top of
-        // the tap's write/readback.
-        assertFalse(CoexistencePolicy.yieldWindowDue(base + 6_000, base, base + 4_000))
-        assertTrue(CoexistencePolicy.yieldWindowDue(base + 8_000, base, base + 4_000))
+        // the tap's write/readback (4s manual defer).
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 3_000, base, base + 1_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 5_000, base, base + 1_000))
     }
 
     @Test
@@ -181,10 +183,11 @@ class CoexistencePolicyTest {
         assertTrue(CoexistencePolicy.shouldLogCoexistence(10_000, null, 30_000))
         assertFalse(CoexistencePolicy.shouldLogCoexistence(10_000, 9_000, 30_000))
         assertTrue(CoexistencePolicy.shouldLogCoexistence(40_000, 10_000, 30_000))
-        // Probe cadence is attempt-start based; overruns retry at once.
-        assertEquals(300L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_500))
-        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_800))
-        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 3_000))
+        // Next probe starts immediately after a normal (long-lived)
+        // attempt; only instant failures hit the spin floor.
+        assertEquals(150L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_100))
+        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 1_250))
+        assertEquals(0L, CoexistencePolicy.forceProbeWaitMs(1_000, 3_700))
     }
 
     @Test
