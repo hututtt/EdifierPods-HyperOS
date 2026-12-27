@@ -63,6 +63,11 @@
 
 ## 版本
 
-每版改动见 [Releases](https://github.com/hututtt/EdifierPods-HyperOS/releases) 说明。
+与 [Releases](https://github.com/hututtt/EdifierPods-HyperOS/releases) 说明同步：
+
+- **v0.7.4**：关于页链接与检查更新改指向本仓库，点击跳转。
+- **v0.7.3**：修复小米反向点按接管失败；主页被占补降噪按钮；接管状态反馈。
+- **v0.7.2**：手动点按最高优先级，哪边点哪边接管，数秒内生效。
+- **v0.7.1**：双设备控制通道租约；修复卡片英文标签与抗风噪开关消失。与一加 fork 配合使用。
 
 上游：[silverpoetry/HyperEars](https://github.com/silverpoetry/HyperEars)、协议参考 [Panda35064/edifierpods-coloros](https://github.com/Panda35064/edifierpods-coloros)，均 GPL-3.0，本 fork 同协议发布。
