@@ -2,8 +2,28 @@ package dev.hyperears.runtime
 
 /**
  * Dual-device control-channel coexistence rules for single-owner vendor
- * channels (Edifier SPP): whichever side the user operates or plays audio on
- * owns control; the idle side yields instead of fighting.
+ * channels (Edifier SPP). Manual operation has the highest priority:
+ * whichever side the user taps takes control within seconds, even while
+ * the other side is playing. Playback owns only when nobody has operated
+ * manually recently; the idle side yields instead of fighting.
+ *
+ * Mechanism (parameters must match on both forks):
+ * - The holder voluntarily releases the SPP channel for a short
+ *   yield-window after every [YIELD_WINDOW_HOLD_MS] of holding, then
+ *   reclaims it if nobody took over. Rendering stays on cached evidence
+ *   during the window, so the card does not flicker.
+ * - The tapping side force-takes-over: the intent is queued
+ *   ([QUEUED_INTENT_TTL_MS]) and the SPP handshake is rebuilt every
+ *   [FORCE_TAKEOVER_RETRY_MS] for [FORCE_TAKEOVER_WINDOW_MS] to catch a
+ *   yield-window; after that it falls back to the restrained re-probe.
+ * - A manual tap overrides for [MANUAL_OVERRIDE_MS]: windows still open,
+ *   but the other side's playback must not steal control back. The
+ *   holder therefore force-reclaims once after losing a window while its
+ *   manual override is armed.
+ * - Anti-ping-pong: losing the channel inside a yield-window with no
+ *   manual tap in the last [MANUAL_OVERRIDE_MS] means the peer took over
+ *   manually, so local playback takeover is suppressed for
+ *   [PLAYBACK_SUPPRESSION_MS]. A local tap breaks the suppression.
  *
  * Pure timing decisions only — the session owns sockets and clocks.
  */
@@ -11,21 +31,43 @@ internal object CoexistencePolicy {
     /** Restrained re-probe while the other device owns the channel. */
     private val reprobeDelaysMs = longArrayOf(15_000, 30_000, 60_000)
 
-    /** Short retry burst after an explicit user takeover request. */
-    const val TAKEOVER_RETRY_DELAY_MS = 1_500L
-    const val TAKEOVER_ATTEMPTS = 3
+    /** Hold the channel this long, then open a yield-window. */
+    const val YIELD_WINDOW_HOLD_MS = 12_000L
+
+    /** Voluntary release length; reclaim afterwards if nobody took over. */
+    const val YIELD_WINDOW_MS = 3_000L
+
+    /** Do not open a window right after a tap; let write/readback settle. */
+    const val YIELD_WINDOW_MANUAL_DEFER_MS = 4_000L
+
+    /** Force-takeover: rebuild the SPP handshake at this cadence… */
+    const val FORCE_TAKEOVER_RETRY_MS = 1_000L
+
+    /** …for this long, then fall back to the restrained re-probe. */
+    const val FORCE_TAKEOVER_WINDOW_MS = 30_000L
+
+    /** Short handshake deadline while force-probing, so a probe whose
+     * queries landed just before a yield-window retries inside it. */
+    const val FORCE_HANDSHAKE_TIMEOUT_MS = 1_000L
+
+    /** Reclaim deadline: longer, a false reclaim failure would wrongly
+     * infer a peer takeover and suppress playback. */
+    const val RECLAIM_HANDSHAKE_TIMEOUT_MS = 2_000L
 
     /** Own the channel this long without local playback before yielding. */
     const val IDLE_YIELD_AFTER_MS = 180_000L
 
-    /** A manual control keeps ownership at least this long. */
+    /** A manual tap keeps highest priority at least this long. */
     const val MANUAL_OVERRIDE_MS = 300_000L
+
+    /** Playback takeover suppression after an inferred peer manual takeover. */
+    const val PLAYBACK_SUPPRESSION_MS = 300_000L
 
     /** Queued user intent expires instead of firing surprisingly late. */
     const val QUEUED_INTENT_TTL_MS = 600_000L
 
-    /** Playback/idle monitor cadence while a coexistence session is active. */
-    const val MONITOR_INTERVAL_MS = 10_000L
+    /** Playback/idle/window monitor cadence while a coexistence session is active. */
+    const val MONITOR_INTERVAL_MS = 1_000L
 
     fun reprobeDelayMs(consecutiveFailures: Int): Long =
         reprobeDelaysMs[minOf(consecutiveFailures, reprobeDelaysMs.lastIndex).coerceAtLeast(0)]
@@ -47,4 +89,41 @@ internal object CoexistencePolicy {
 
     fun queuedIntentExpired(nowMs: Long, queuedAtMs: Long): Boolean =
         nowMs - queuedAtMs > QUEUED_INTENT_TTL_MS
+
+    /** A yield-window is due after holding, unless a tap just happened. */
+    fun yieldWindowDue(
+        nowMs: Long,
+        windowBaseAtMs: Long,
+        lastManualControlAtMs: Long,
+    ): Boolean =
+        nowMs - windowBaseAtMs >= YIELD_WINDOW_HOLD_MS &&
+            nowMs - lastManualControlAtMs >= YIELD_WINDOW_MANUAL_DEFER_MS
+
+    fun manualOverrideActive(nowMs: Long, lastManualControlAtMs: Long): Boolean =
+        nowMs - lastManualControlAtMs < MANUAL_OVERRIDE_MS
+
+    fun forceTakeoverActive(nowMs: Long, forceTakeoverUntilMs: Long): Boolean =
+        nowMs < forceTakeoverUntilMs
+
+    fun playbackSuppressed(nowMs: Long, suppressedUntilMs: Long): Boolean =
+        nowMs < suppressedUntilMs
+
+    /**
+     * Losing the channel inside our own yield-window with no recent manual
+     * tap (or with the one armed manual reclaim already spent) means the
+     * peer took over manually: suppress local playback takeover so the
+     * manual side keeps control. A local tap breaks the suppression.
+     */
+    fun inferPeerManualTakeover(
+        nowMs: Long,
+        lastManualControlAtMs: Long,
+        manualReclaimArmed: Boolean,
+    ): Boolean = !manualOverrideActive(nowMs, lastManualControlAtMs) || !manualReclaimArmed
+
+    /** Manual holder losing a window force-reclaims once per tap. */
+    fun shouldForceReclaim(
+        nowMs: Long,
+        lastManualControlAtMs: Long,
+        manualReclaimArmed: Boolean,
+    ): Boolean = manualOverrideActive(nowMs, lastManualControlAtMs) && manualReclaimArmed
 }

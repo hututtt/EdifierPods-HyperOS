@@ -52,6 +52,54 @@ class CoexistencePolicyTest {
     }
 
     @Test
+    fun manualTapLeaseParametersMatchSharedMechanism() {
+        assertEquals(12_000L, CoexistencePolicy.YIELD_WINDOW_HOLD_MS)
+        assertEquals(3_000L, CoexistencePolicy.YIELD_WINDOW_MS)
+        assertEquals(1_000L, CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS)
+        assertEquals(30_000L, CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS)
+        assertEquals(300_000L, CoexistencePolicy.MANUAL_OVERRIDE_MS)
+        assertEquals(300_000L, CoexistencePolicy.PLAYBACK_SUPPRESSION_MS)
+        assertEquals(600_000L, CoexistencePolicy.QUEUED_INTENT_TTL_MS)
+        assertEquals(180_000L, CoexistencePolicy.IDLE_YIELD_AFTER_MS)
+    }
+
+    @Test
+    fun yieldWindowDueAfterHoldButDeferredRightAfterTap() {
+        val base = 1_000_000L
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 11_999, base, base - 400_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 12_000, base, base - 400_000))
+        // Window still opens during manual override, just not on top of
+        // the tap's write/readback.
+        assertFalse(CoexistencePolicy.yieldWindowDue(base + 12_000, base, base + 10_000))
+        assertTrue(CoexistencePolicy.yieldWindowDue(base + 14_000, base, base + 10_000))
+    }
+
+    @Test
+    fun windowLossInferenceAndManualReclaim() {
+        val now = 10_000_000L
+        // No manual tap in 300s: peer manual takeover, suppress playback.
+        assertTrue(CoexistencePolicy.inferPeerManualTakeover(now, now - 300_000, true))
+        assertFalse(CoexistencePolicy.shouldForceReclaim(now, now - 300_000, true))
+        // Recent tap, reclaim armed: force-reclaim, no suppression.
+        assertTrue(CoexistencePolicy.shouldForceReclaim(now, now - 60_000, true))
+        assertFalse(CoexistencePolicy.inferPeerManualTakeover(now, now - 60_000, true))
+        // Recent tap but the one reclaim already spent: peer's later tap
+        // wins, suppress instead of ping-ponging.
+        assertFalse(CoexistencePolicy.shouldForceReclaim(now, now - 60_000, false))
+        assertTrue(CoexistencePolicy.inferPeerManualTakeover(now, now - 60_000, false))
+    }
+
+    @Test
+    fun forceAndSuppressionWindowsExpire() {
+        assertTrue(CoexistencePolicy.forceTakeoverActive(999, 1_000))
+        assertFalse(CoexistencePolicy.forceTakeoverActive(1_000, 1_000))
+        assertTrue(CoexistencePolicy.playbackSuppressed(999, 1_000))
+        assertFalse(CoexistencePolicy.playbackSuppressed(1_000, 1_000))
+        assertTrue(CoexistencePolicy.manualOverrideActive(299_999, 0))
+        assertFalse(CoexistencePolicy.manualOverrideActive(300_000, 0))
+    }
+
+    @Test
     fun capabilityCacheRoundTrips() {
         val caps = EarbudCapabilities(
             battery = true, noiseControl = true, windNoiseControl = true,

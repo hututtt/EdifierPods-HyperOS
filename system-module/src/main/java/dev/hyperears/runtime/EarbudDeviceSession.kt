@@ -118,7 +118,18 @@ internal class EarbudDeviceSession(
     @Volatile private var channelOccupied = false
     @Volatile private var yieldedIdle = false
     @Volatile private var queuedIntent: Pair<ControlRequest, Long>? = null
-    @Volatile private var takeoverAttemptsLeft = 0
+    // Manual-tap-highest-priority lease (v0.7.2): holder opens a periodic
+    // yield-window, tapper force-probes to catch it, manual override
+    // force-reclaims once, inferred peer manual takeover suppresses
+    // local playback takeover. See CoexistencePolicy.
+    @Volatile private var yieldWindowOpen = false
+    @Volatile private var reclaimPending = false
+    @Volatile private var windowBaseAtMs = SystemClock.elapsedRealtime()
+    @Volatile private var forceTakeoverUntilMs = 0L
+    @Volatile private var playbackSuppressedUntilMs = 0L
+    @Volatile private var manualReclaimArmed = false
+    private val coexistenceLogLock = Any()
+    private val coexistenceLogAtMs = mutableMapOf<String, Long>()
     @Volatile private var lastManualControlAtMs = SystemClock.elapsedRealtime()
     @Volatile private var lastPlaybackActiveAtMs = SystemClock.elapsedRealtime()
     @Volatile private var playbackWasActive = false
@@ -390,12 +401,16 @@ internal class EarbudDeviceSession(
             return reject()
         }
         if (request !== StandardControlRequest.Refresh) {
+            // Manual tap = highest priority: arm the one-shot window-loss
+            // reclaim and break any playback suppression immediately.
             lastManualControlAtMs = SystemClock.elapsedRealtime()
+            manualReclaimArmed = true
+            playbackSuppressedUntilMs = 0L
         }
         val selected = adapter
         val policy = selected.controlPolicy(request)
         val activeChannel = channel
-        if (activeChannel == null || channelOccupied || yieldedIdle) {
+        if (activeChannel == null || channelOccupied || yieldedIdle || yieldWindowOpen || reclaimPending) {
             if (!coexistence) return reject()
             if (request === StandardControlRequest.Refresh) {
                 requestTakeover("refresh")
@@ -408,7 +423,8 @@ internal class EarbudDeviceSession(
             eventHistory.record(SessionEventKind.CONTROL_QUEUED, request.description())
             ModuleLog.info(
                 COMPONENT,
-                "control queued while channel ${if (yieldedIdle) "yielded" else "occupied"} " +
+                "control queued while channel " +
+                    "${if (yieldWindowOpen) "yield-window" else if (yieldedIdle) "yielded" else "occupied"} " +
                     "request=${request.description()} address=${maskBluetoothAddress(address)}",
             )
             showQueuedToast()
@@ -484,6 +500,10 @@ internal class EarbudDeviceSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        yieldWindowOpen = false
+        reclaimPending = false
+        forceTakeoverUntilMs = 0L
+        playbackSuppressedUntilMs = 0L
         monitorJob?.cancel()
         stateRequests.cancelAll("device session closed")
         val activeChannel = synchronized(transportLock) {
@@ -583,6 +603,24 @@ internal class EarbudDeviceSession(
                     !currentCoroutineContext().isActive
                 ) return
                 if (coexistence && yieldedIdle) continue
+                if (coexistence && yieldWindowOpen) {
+                    // Our own voluntary release: keep lifecycle/ownership
+                    // untouched so cached rendering does not flicker, wait
+                    // out the window (a local tap/playback wakes us to
+                    // reclaim immediately), then reclaim. No occupied
+                    // event, no error surface.
+                    logCoexistence(
+                        "yield-window",
+                        "yield-window open ${CoexistencePolicy.YIELD_WINDOW_MS}ms " +
+                            "address=${maskBluetoothAddress(address)}",
+                    )
+                    awaitWakeOrDelay(CoexistencePolicy.YIELD_WINDOW_MS)
+                    yieldWindowOpen = false
+                    if (closed.get() || externalControlApp != null) return
+                    if (yieldedIdle) continue
+                    reclaimPending = true
+                    continue
+                }
                 if (coexistence) {
                     // Audio is connected but the private channel stays
                     // silent: the other paired device owns it. Render from
@@ -597,9 +635,18 @@ internal class EarbudDeviceSession(
                     if (firstOccupied) {
                         eventHistory.record(SessionEventKind.CONTROL_OCCUPIED, adapter.displayName)
                     }
-                    val waitMs = if (takeoverAttemptsLeft > 0) {
-                        takeoverAttemptsLeft--
-                        CoexistencePolicy.TAKEOVER_RETRY_DELAY_MS
+                    if (reclaimPending) {
+                        // Reclaim after our yield-window failed: the peer
+                        // took the channel inside the window.
+                        reclaimPending = false
+                        onYieldWindowLost()
+                    }
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val waitMs = if (CoexistencePolicy.forceTakeoverActive(
+                            nowMs, forceTakeoverUntilMs,
+                        )
+                    ) {
+                        CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS
                     } else {
                         CoexistencePolicy.reprobeDelayMs(occupiedFailures - 1)
                     }
@@ -608,11 +655,13 @@ internal class EarbudDeviceSession(
                         protocolHandshake = adapter.initialHandshakeState(),
                         controlOwnership = ControlOwnership.OTHER_DEVICE,
                     )
-                    ModuleLog.info(
-                        COMPONENT,
+                    logCoexistence(
+                        "occupied",
                         "channel occupied by other device failures=$occupiedFailures " +
-                            "reprobeIn=${waitMs}ms takeoverAttemptsLeft=$takeoverAttemptsLeft " +
+                            "reprobeIn=${waitMs}ms " +
+                            "forceTakeover=${CoexistencePolicy.forceTakeoverActive(nowMs, forceTakeoverUntilMs)} " +
                             "error=${error.javaClass.simpleName}:${error.message}",
+                        minIntervalMs = 15_000L,
                     )
                     awaitWakeOrDelay(waitMs)
                     continue
@@ -663,22 +712,78 @@ internal class EarbudDeviceSession(
     }
 
     /**
-     * Active takeover: whoever operates (or starts local playback) gets
-     * control. Wakes the re-probe immediately and arms a short retry burst;
-     * if the other device still holds the channel, intent stays queued and
-     * the restrained backoff resumes.
+     * Force-takeover: whoever operates (manual tap = highest priority, or
+     * unsuppressed local playback) gets control. Wakes the re-probe
+     * immediately and rebuilds the SPP handshake every
+     * [CoexistencePolicy.FORCE_TAKEOVER_RETRY_MS] for
+     * [CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS] to catch the holder's
+     * yield-window; afterwards the restrained 15/30/60s re-probe resumes
+     * and any queued intent stays queued until its TTL.
      */
     private fun requestTakeover(reason: String) {
-        takeoverAttemptsLeft = CoexistencePolicy.TAKEOVER_ATTEMPTS
-        ModuleLog.info(
-            COMPONENT,
-            "takeover requested reason=$reason occupied=$channelOccupied " +
-                "yielded=$yieldedIdle address=${maskBluetoothAddress(address)}",
+        forceTakeoverUntilMs = SystemClock.elapsedRealtime() +
+            CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS
+        logCoexistence(
+            "force-takeover",
+            "force-takeover reason=$reason occupied=$channelOccupied " +
+                "yielded=$yieldedIdle yieldWindow=$yieldWindowOpen " +
+                "address=${maskBluetoothAddress(address)}",
+            minIntervalMs = 10_000L,
         )
         val wasYielded = yieldedIdle
         yieldedIdle = false
         wakeUp()
         if (wasYielded || channel == null) requestConnection()
+    }
+
+    /**
+     * The peer took the channel inside our yield-window (reclaim failed).
+     * Manual override still armed: force-reclaim once, so the other
+     * side's playback cannot steal from a recent tap. Otherwise this was
+     * a peer manual takeover: suppress local playback takeover so the
+     * two sides do not ping-pong; a local tap breaks the suppression.
+     */
+    private fun onYieldWindowLost() {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (CoexistencePolicy.shouldForceReclaim(
+                nowMs, lastManualControlAtMs, manualReclaimArmed,
+            )
+        ) {
+            manualReclaimArmed = false
+            forceTakeoverUntilMs = nowMs + CoexistencePolicy.FORCE_TAKEOVER_WINDOW_MS
+            logCoexistence(
+                "force-takeover",
+                "force-takeover reason=manual-override-reclaim " +
+                    "address=${maskBluetoothAddress(address)}",
+                minIntervalMs = 10_000L,
+            )
+        } else if (CoexistencePolicy.inferPeerManualTakeover(
+                nowMs, lastManualControlAtMs, manualReclaimArmed,
+            )
+        ) {
+            playbackSuppressedUntilMs = nowMs +
+                CoexistencePolicy.PLAYBACK_SUPPRESSION_MS
+            logCoexistence(
+                "suppressed",
+                "suppressed playback takeover ${CoexistencePolicy.PLAYBACK_SUPPRESSION_MS}ms " +
+                    "after peer manual takeover address=${maskBluetoothAddress(address)}",
+            )
+        }
+    }
+
+    /** Rate-limited coexistence log: window/reclaim cycles must not flood. */
+    private fun logCoexistence(tag: String, message: String, minIntervalMs: Long = 30_000L) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldLog = synchronized(coexistenceLogLock) {
+            val last = coexistenceLogAtMs[tag] ?: Long.MIN_VALUE
+            if (nowMs - last >= minIntervalMs) {
+                coexistenceLogAtMs[tag] = nowMs
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldLog) ModuleLog.info(COMPONENT, message)
     }
 
     private fun startCoexistenceMonitor() {
@@ -690,16 +795,45 @@ internal class EarbudDeviceSession(
                 val playback = isLocalPlaybackActive()
                 val now = SystemClock.elapsedRealtime()
                 if (playback) lastPlaybackActiveAtMs = now
+                val suppressed = CoexistencePolicy.playbackSuppressed(
+                    now, playbackSuppressedUntilMs,
+                )
                 when {
-                    yieldedIdle && playback -> {
+                    // Playback starting inside our own yield-window is a
+                    // local claim: reclaim immediately instead of waiting
+                    // out the window. Playback already running does not
+                    // cancel the window — the peer's tap must get its
+                    // chance; reclaim after the window handles it.
+                    yieldWindowOpen && playback && !playbackWasActive -> wakeUp()
+                    yieldedIdle && playback && !suppressed -> {
                         ModuleLog.info(COMPONENT, "local playback started; retaking control")
                         requestTakeover("playback")
                     }
-                    channelOccupied && playback && !playbackWasActive -> {
+                    channelOccupied && playback && !playbackWasActive && !suppressed -> {
                         ModuleLog.info(COMPONENT, "local playback started while occupied; takeover")
                         requestTakeover("playback")
                     }
-                    !channelOccupied && !yieldedIdle && lifecycle.protocolReady &&
+                    // Suppression expired while playback continues: playback
+                    // priority resumes without waiting for a new rising edge.
+                    channelOccupied && playback && !suppressed &&
+                        playbackSuppressedUntilMs != 0L -> {
+                        playbackSuppressedUntilMs = 0L
+                        ModuleLog.info(
+                            COMPONENT,
+                            "playback suppression expired; retaking control",
+                        )
+                        requestTakeover("playback")
+                    }
+                    (channelOccupied || yieldedIdle) && playback &&
+                        !playbackWasActive && suppressed -> {
+                        logCoexistence(
+                            "suppressed",
+                            "suppressed playback takeover: peer manual control " +
+                                "address=${maskBluetoothAddress(address)}",
+                        )
+                    }
+                    !channelOccupied && !yieldedIdle && !yieldWindowOpen &&
+                        !reclaimPending && lifecycle.protocolReady &&
                         CoexistencePolicy.shouldYield(
                             nowMs = now,
                             lastPlaybackActiveAtMs = lastPlaybackActiveAtMs,
@@ -722,6 +856,21 @@ internal class EarbudDeviceSession(
                         )
                         channel?.close()
                         publishSnapshot()
+                    }
+                    // Holder yield-window: even during local playback and
+                    // manual override, briefly release so a peer tap can
+                    // force-take-over; reclaim if nobody does.
+                    !channelOccupied && !yieldedIdle && !yieldWindowOpen &&
+                        !reclaimPending && lifecycle.protocolReady &&
+                        channel != null &&
+                        CoexistencePolicy.yieldWindowDue(
+                            nowMs = now,
+                            windowBaseAtMs = windowBaseAtMs,
+                            lastManualControlAtMs = lastManualControlAtMs,
+                        ) -> {
+                        yieldWindowOpen = true
+                        windowBaseAtMs = now
+                        channel?.close()
                     }
                 }
                 playbackWasActive = playback
@@ -747,20 +896,34 @@ internal class EarbudDeviceSession(
         }
     }
 
-    /** Takeover confirmed: run the queued intent once fresh state lands. */
+    /** Takeover/reclaim confirmed: run the queued intent once fresh state lands. */
     private fun onChannelTakenOver() {
-        if (!channelOccupied && !yieldedIdle) return
-        channelOccupied = false
-        yieldedIdle = false
-        takeoverAttemptsLeft = 0
-        if (lifecycle.controlOwnership != ControlOwnership.MODULE) {
-            updateLifecycle(controlOwnership = ControlOwnership.MODULE)
+        windowBaseAtMs = SystemClock.elapsedRealtime()
+        if (reclaimPending) {
+            // Nobody took our yield-window (or a local tap woke us early):
+            // silent reclaim, no takeover event, no rendering flicker.
+            reclaimPending = false
+            forceTakeoverUntilMs = 0L
+            logCoexistence(
+                "reclaim",
+                "reclaim after yield-window address=${maskBluetoothAddress(address)}",
+            )
+        } else if (!channelOccupied && !yieldedIdle) {
+            return
+        } else {
+            channelOccupied = false
+            yieldedIdle = false
+            forceTakeoverUntilMs = 0L
+            playbackSuppressedUntilMs = 0L
+            if (lifecycle.controlOwnership != ControlOwnership.MODULE) {
+                updateLifecycle(controlOwnership = ControlOwnership.MODULE)
+            }
+            eventHistory.record(SessionEventKind.CONTROL_TAKEOVER, adapter.displayName)
+            ModuleLog.info(
+                COMPONENT,
+                "control taken over address=${maskBluetoothAddress(address)}",
+            )
         }
-        eventHistory.record(SessionEventKind.CONTROL_TAKEOVER, adapter.displayName)
-        ModuleLog.info(
-            COMPONENT,
-            "control taken over address=${maskBluetoothAddress(address)}",
-        )
         val queued = queuedIntent ?: return
         queuedIntent = null
         scope.launch {
@@ -891,7 +1054,14 @@ internal class EarbudDeviceSession(
     private suspend fun awaitAcceptedHandshake(
         candidate: EarbudChannel,
     ) = candidate.withIoDeadline(
-        timeoutMs = PROTOCOL_HANDSHAKE_TIMEOUT_MS,
+        timeoutMs = when {
+            coexistence && reclaimPending ->
+                CoexistencePolicy.RECLAIM_HANDSHAKE_TIMEOUT_MS
+            coexistence && CoexistencePolicy.forceTakeoverActive(
+                SystemClock.elapsedRealtime(), forceTakeoverUntilMs,
+            ) -> CoexistencePolicy.FORCE_HANDSHAKE_TIMEOUT_MS
+            else -> PROTOCOL_HANDSHAKE_TIMEOUT_MS
+        },
         operation = "protocol handshake",
     ) {
         val buffer = ByteArray(READ_BUFFER_SIZE)
@@ -1326,6 +1496,10 @@ internal class EarbudDeviceSession(
         if (closed.get()) return
         channelOccupied = false
         yieldedIdle = false
+        yieldWindowOpen = false
+        reclaimPending = false
+        forceTakeoverUntilMs = 0L
+        playbackSuppressedUntilMs = 0L
         wakeUp()
         externalControlApp = owner
         synchronized(connectionJobLock) {
