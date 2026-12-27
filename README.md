@@ -153,20 +153,10 @@ Release 签名从环境变量读取（不设则为未签名构建）：
 `local.properties` 见 `local.properties.example`，
 签名示例见 `signing.properties.example`。请勿提交 keystore 与密码。
 
-## 版本历史（fork）
+## 版本与更新日志
 
-| 版本 | 内容 |
-| --- | --- |
-| v0.1 | Lolli Pro 5 专用适配：电量、ANC、场景、融合卡片 |
-| v0.2 | 空间音效开关、EQ 预设、能力位图 |
-| v0.3 | 控制并入主页、抗风噪/空间音效不再被位图门控、盒电量缓存语义 |
-| v0.4 | 覆盖安装资源回退、ANC 待确认防回弹、模块自有日志导出 |
-| v0.5 | 写后确认+重发推广到全部控制，一点即达 |
-| v0.6 / v0.6.1 | 宿主标题防重叠；改名 EdifierPods |
-| v0.7 | 双设备租约：闲置让出、播放/点按接管、被占排队+缓存渲染 |
-| v0.7.1 | 修复卡片英文标签与抗风噪开关消失 |
-| v0.7.2 | 手动点按最高优先级（yield-window + force-takeover） |
-| v0.7.3 | 反向接管修复：被占点按必排队、意图确认才清除、主页降噪 chips、接管反馈 |
+每个版本的改动写在对应 Release 的说明里，不再单独维护版本表：
+[https://github.com/hututtt/EdifierPods-HyperOS/releases](https://github.com/hututtt/EdifierPods-HyperOS/releases)
 
 ## 上游项目
 
