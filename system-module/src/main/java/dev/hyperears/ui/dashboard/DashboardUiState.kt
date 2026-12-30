@@ -11,6 +11,7 @@ import dev.hyperears.integration.EarbudState
 import dev.hyperears.integration.SystemProfileState
 import dev.hyperears.localization.localizedQuantity
 import dev.hyperears.localization.localizedText
+import dev.hyperears.settings.DevicePreferences
 import java.util.Locale
 
 data class DeviceSessionSnapshot(
@@ -46,13 +47,17 @@ data class DashboardRuntimeState(
 data class DashboardUiState(
     val sessions: List<DeviceSessionSnapshot> = emptyList(),
     val runtime: DashboardRuntimeState = DashboardRuntimeState(),
+    val devices: Map<String, DevicePreferences> = emptyMap(),
     val nowMillis: Long = System.currentTimeMillis(),
 ) {
     val runtimeResponsive: Boolean get() = runtime.bluetoothResponsive
     val miLinkProcesses: Set<String> get() = runtime.miLinkProcesses
 
     val deviceCards: List<DeviceSessionUiModel> by lazy(LazyThreadSafetyMode.NONE) {
-        sessions.map { DeviceSessionUiProjector.project(it, nowMillis) }
+        sessions.map { session ->
+            val preferences = devices[session.state.address?.uppercase()] ?: DevicePreferences.DEFAULT
+            DeviceSessionUiProjector.project(session, preferences, nowMillis)
+        }
     }
 
     /**

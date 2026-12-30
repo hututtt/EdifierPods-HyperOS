@@ -17,12 +17,16 @@ import dev.hyperears.integration.ProtocolHandshakeState
 import dev.hyperears.integration.SystemProfileState
 import dev.hyperears.integration.TransportKind
 import dev.hyperears.localization.localizedText
+import dev.hyperears.settings.DevicePreferences
+import dev.hyperears.settings.HeadsetAppearance
+import dev.hyperears.settings.deviceAddressKey
 
 /** Both renderers consume this snapshot; device identity never selects a Compose layout. */
 data class DeviceSessionUiModel(
     val deviceName: String,
     val address: String,
     val adapterName: String,
+    val appearance: HeadsetAppearance?,
     val sessionToken: String,
     val connection: DeviceConnectionUiModel,
     val batteries: List<DeviceBatteryUiModel>,
@@ -86,6 +90,7 @@ data class NoiseControlUiModel(
 object DeviceSessionUiProjector {
     fun project(
         session: DeviceSessionSnapshot,
+        preferences: DevicePreferences = DevicePreferences.DEFAULT,
         nowMillis: Long = System.currentTimeMillis(),
     ): DeviceSessionUiModel {
         val state = session.state
@@ -95,6 +100,9 @@ object DeviceSessionUiProjector {
             deviceName = state.deviceName ?: localizedText(R.string.unnamed_headset),
             address = state.address ?: "—",
             adapterName = adapter?.displayName ?: localizedText(R.string.unresolved),
+            appearance = if (adapter != null && state.lifecycle.systemProfile == SystemProfileState.CONNECTED &&
+                state.address?.let(::deviceAddressKey) != null
+            ) preferences.appearance(adapter) else null,
             sessionToken = session.sessionToken,
             connection = connection(session, nowMillis),
             batteries = batteries(session),
@@ -334,7 +342,7 @@ internal fun NoiseMode.displayName(): String = when (this) {
     NoiseMode.ANC -> localizedText(R.string.noise_cancellation)
     NoiseMode.OFF -> localizedText(R.string.off)
     NoiseMode.TRANSPARENCY -> localizedText(R.string.ambient)
-    NoiseMode.WIND -> localizedText(R.string.wind_noise_reduction)
+    NoiseMode.WIND -> localizedText(R.string.wind_noise_mode)
 }
 
 private fun NoiseMode.controlOrder(): Int = when (this) {

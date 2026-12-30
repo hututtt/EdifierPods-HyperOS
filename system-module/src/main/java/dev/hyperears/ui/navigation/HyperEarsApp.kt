@@ -28,7 +28,9 @@ import dev.hyperears.integration.EarbudAdapterRegistry
 import dev.hyperears.integration.NoiseMode
 import dev.hyperears.root.RootAction
 import dev.hyperears.root.RootActionState
+import dev.hyperears.settings.HeadsetFinish
 import dev.hyperears.settings.ModuleSettings
+import dev.hyperears.settings.withFinish
 import dev.hyperears.ui.about.AboutScreen
 import dev.hyperears.ui.about.CompatibilityScreen
 import dev.hyperears.ui.about.MiuixAboutScreen
@@ -43,6 +45,7 @@ import dev.hyperears.ui.settings.AdapterSettingsScreen
 import dev.hyperears.ui.settings.AppearanceSettingsScreen
 import dev.hyperears.ui.settings.DebugSettingsScreen
 import dev.hyperears.ui.settings.ForcedAdapterSettingsScreen
+import dev.hyperears.ui.settings.HeadsetPreviewScreen
 import dev.hyperears.ui.settings.MiuixAdapterSettingsScreen
 import dev.hyperears.ui.settings.MiuixAppearanceSettingsScreen
 import dev.hyperears.ui.settings.SettingsScreen
@@ -93,7 +96,10 @@ fun HyperEarsApp(
                 HyperEarsTopLevelNavigation(uiPreferences, onDashboardVisibilityChanged) { tab, inset ->
                     when (tab) {
                         TopLevelDestination.DASHBOARD -> {
-                            val dashboard = dashboardState(sessions, runtime)
+                            val dashboard = dashboardState(sessions, runtime, settings.screenState().value)
+                            val onFinish: (String, HeadsetFinish) -> Unit = { address, finish ->
+                                onSettingsChanged(settings.value.withFinish(address, finish))
+                            }
                             when (uiPreferences.style) {
                                 UiStyle.MIUIX -> MiuixDashboardScreen(
                                     dashboard, onRefresh,
@@ -107,6 +113,7 @@ fun HyperEarsApp(
                                     onSetNoiseMode = onSetNoiseMode,
                                     onEdifierControl = onEdifierControl,
                                     onRequestSessionHistory = onRequestSessionHistory,
+                                    onFinish = onFinish,
                                     bottomContentPadding = inset,
                                 )
                                 UiStyle.MATERIAL3 -> DashboardScreen(
@@ -121,6 +128,7 @@ fun HyperEarsApp(
                                     onSetNoiseMode = onSetNoiseMode,
                                     onEdifierControl = onEdifierControl,
                                     onRequestSessionHistory = onRequestSessionHistory,
+                                    onFinish = onFinish,
                                     bottomContentPadding = inset,
                                 )
                             }
@@ -165,6 +173,11 @@ fun HyperEarsApp(
                 }
             }
         }
+        entry<AppRoute.HeadsetPreview>(contentKey = { "headset-preview" }) { page ->
+            PageLayer {
+                HeadsetPreviewScreen(uiPreferences.style) { stack.backFrom(page) }
+            }
+        }
         entry<AppRoute.Debug>(contentKey = { "debug" }) { page ->
             PageLayer {
                 DebugSettingsScreen(
@@ -172,6 +185,7 @@ fun HyperEarsApp(
                     onSettingsChanged, onExportLogs,
                     onOpenAdapters = { stack.open(page, AppRoute.Adapters) },
                     onOpenForcedAdapters = { stack.open(page, AppRoute.Forced()) },
+                    onOpenPreview = { stack.open(page, AppRoute.HeadsetPreview) },
                     onNavigateBack = { stack.backFrom(page) },
                 )
             }
@@ -231,6 +245,7 @@ private fun <T> StateFlow<T>.screenState() = collectAsStateWithLifecycle(minActi
 private fun dashboardState(
     sessions: StateFlow<DeviceSessionCollection>,
     runtime: StateFlow<DashboardRuntimeState>,
+    settings: ModuleSettings,
 ): DashboardUiState {
     val devices by sessions.screenState()
     val status by runtime.screenState()
@@ -245,8 +260,8 @@ private fun dashboardState(
             delay(1_000L)
         }
     }
-    return remember(sorted, status, nowMillis) {
-        DashboardUiState(sorted, status, nowMillis)
+    return remember(sorted, status, settings.devices, nowMillis) {
+        DashboardUiState(sorted, status, settings.devices, nowMillis)
     }
 }
 

@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hyperears.R
 import dev.hyperears.integration.ControlRequest
+import dev.hyperears.settings.HeadsetFinish
 import dev.hyperears.integration.NoiseMode
 import dev.hyperears.ui.components.InterfaceMotion
 import dev.hyperears.ui.components.MiuixDialog
@@ -63,6 +67,7 @@ fun MiuixDashboardScreen(
     onSetNoiseMode: (address: String, sessionToken: String, mode: NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRequestSessionHistory: (address: String, sessionToken: String) -> Unit,
+    onFinish: (String, HeadsetFinish) -> Unit,
     bottomContentPadding: Dp = 0.dp,
 ) {
     MiuixHyperEarsPage(
@@ -111,6 +116,7 @@ fun MiuixDashboardScreen(
                 snapshot = snapshot,
                 modifier = Modifier.motionItem(this, UiStyle.MIUIX),
                 onRequestHistory = { onRequestSessionHistory(session.address, session.sessionToken) },
+                onFinish = { onFinish(session.address, it) },
                 onSetNoiseMode = { mode -> onSetNoiseMode(session.address, session.sessionToken, mode) },
                 onEdifierControl = onEdifierControl,
                 onRefresh = onRefresh,
@@ -199,6 +205,7 @@ private fun MiuixDeviceCard(
     snapshot: DeviceSessionSnapshot,
     modifier: Modifier,
     onRequestHistory: () -> Unit,
+    onFinish: (HeadsetFinish) -> Unit,
     onSetNoiseMode: (NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRefresh: () -> Unit,
@@ -225,10 +232,21 @@ private fun MiuixDeviceCard(
             }
         }
     }
-    MiuixDialog(show = showDetail, title = detail.title, onDismissRequest = { showDetail = false }) {
+    MiuixDialog(
+        show = showDetail,
+        title = detail.title,
+        dimBackground = detail == DashboardDetail.FINISH,
+        onDismissRequest = { showDetail = false },
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            DashboardDetailContent(detail, session, style, onRequestHistory)
-            GlassDialogButton(onClick = { showDetail = false }, modifier = Modifier.fillMaxWidth()) {
+            // Measure the action first. Each detail owns its own scrolling content.
+            Box(Modifier.weight(1f, fill = false)) {
+                DashboardDetailContent(detail, session, style, onRequestHistory, onFinish)
+            }
+            GlassDialogButton(
+                onClick = { showDetail = false },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.close_dialog))
             }
         }
@@ -253,7 +271,7 @@ private fun MiuixModeControl(
         title = stringResource(R.string.noise_control_modes),
         onDismissRequest = { showModes = false },
     ) {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
             control.supportedModes.forEach { mode ->
                 RadioButtonPreference(
                     title = mode.displayName(),

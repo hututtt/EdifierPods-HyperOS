@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.hyperears.R
 import dev.hyperears.integration.ControlRequest
+import dev.hyperears.settings.HeadsetFinish
 import dev.hyperears.integration.NoiseMode
 import dev.hyperears.ui.components.HyperEarsPage
 import dev.hyperears.ui.components.motionItem
@@ -62,6 +63,7 @@ fun DashboardScreen(
     onSetNoiseMode: (address: String, sessionToken: String, mode: NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRequestSessionHistory: (address: String, sessionToken: String) -> Unit,
+    onFinish: (String, HeadsetFinish) -> Unit,
     bottomContentPadding: Dp = 0.dp,
 ) {
     HyperEarsPage(
@@ -126,6 +128,7 @@ fun DashboardScreen(
                     snapshot = snapshot,
                     modifier = Modifier.motionItem(this, UiStyle.MATERIAL3),
                     onRequestHistory = { onRequestSessionHistory(session.address, session.sessionToken) },
+                    onFinish = { onFinish(session.address, it) },
                     onSetNoiseMode = { mode -> onSetNoiseMode(session.address, session.sessionToken, mode) },
                     onEdifierControl = onEdifierControl,
                     onRefresh = onRefresh,
@@ -190,6 +193,7 @@ private fun DeviceCard(
     snapshot: DeviceSessionSnapshot,
     modifier: Modifier,
     onRequestHistory: () -> Unit,
+    onFinish: (HeadsetFinish) -> Unit,
     onSetNoiseMode: (NoiseMode) -> Unit,
     onEdifierControl: (address: String, sessionToken: String, request: ControlRequest) -> Unit,
     onRefresh: () -> Unit,
@@ -221,7 +225,7 @@ private fun DeviceCard(
             onDismissRequest = { detail = null },
             title = { Text(selected.title) },
             text = {
-                DashboardDetailContent(selected, session, style, onRequestHistory)
+                DashboardDetailContent(selected, session, style, onRequestHistory, onFinish)
             },
             confirmButton = { TextButton(onClick = { detail = null }) { Text(stringResource(R.string.close_dialog)) } },
         )

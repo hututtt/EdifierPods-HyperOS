@@ -46,19 +46,6 @@ internal interface MiLinkToggleSpec {
     fun request(state: EarbudState, checked: Boolean): ControlRequest?
 }
 
-internal interface MiLinkToggleDetailsSpec : MiLinkToggleSpec {
-    fun openDetails(
-        anchor: View,
-        address: String,
-        environment: MiLinkCardEnvironment,
-    ): MiLinkToggleDetails
-}
-
-internal interface MiLinkToggleDetails {
-    fun render(state: EarbudState)
-    fun dismiss()
-}
-
 /** Native ANC layout and restoration shared by model-owned, protocol-confirmed toggle options. */
 internal open class NativeAncToggleMiLinkCardAdapter(
     final override val presentationId: MiLinkCardPresentationId,
@@ -376,7 +363,7 @@ internal open class NativeAncToggleMiLinkCardAdapter(
                 if (index > 0) setPadding(context.dp(LABEL_END_PADDING_DP), 0, 0, 0)
             }
             val label = TextView(accessory.context).apply {
-                text = if (spec is MiLinkToggleDetailsSpec) "${spec.label} ›" else spec.label
+                text = spec.label
                 setTextColor(style.textColors)
                 // Cap at the host title size but never above 15sp: with two
                 // toggles sharing the row, an uncapped title size squeezes the
@@ -393,11 +380,7 @@ internal open class NativeAncToggleMiLinkCardAdapter(
                 isSingleLine = true
                 includeFontPadding = false
                 ellipsize = TextUtils.TruncateAt.END
-                importantForAccessibility = if (spec is MiLinkToggleDetailsSpec) {
-                    View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                } else {
-                    View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 setPadding(0, 0, context.dp(LABEL_END_PADDING_DP), 0)
             }
             val toggle = createHostToggle(accessory.context, environment.hostClassLoader).apply {
@@ -419,7 +402,7 @@ internal open class NativeAncToggleMiLinkCardAdapter(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 if (fillWidth) 1f else 0f,
             ))
-            ToggleEntry(spec, WeakReference(group), WeakReference(label), WeakReference(toggle))
+            ToggleEntry(spec, WeakReference(group), WeakReference(toggle), WeakReference(label))
         }
         return ToggleController(entries, address, environment)
     }
@@ -427,9 +410,8 @@ internal open class NativeAncToggleMiLinkCardAdapter(
     private data class ToggleEntry(
         val spec: MiLinkToggleSpec,
         val group: WeakReference<View>,
-        val label: WeakReference<View>,
         val toggle: WeakReference<CompoundButton>,
-        var details: MiLinkToggleDetails? = null,
+        val label: WeakReference<TextView>,
     )
 
     private class ToggleController(
@@ -444,14 +426,6 @@ internal open class NativeAncToggleMiLinkCardAdapter(
             entries.forEach { entry ->
                 entry.toggle.get()?.setOnCheckedChangeListener { button, checked ->
                     onToggleChanged(entry.spec, button, checked)
-                }
-                (entry.spec as? MiLinkToggleDetailsSpec)?.let { detailsSpec ->
-                    entry.label.get()?.setOnClickListener { anchor ->
-                        entry.details?.dismiss()
-                        entry.details = detailsSpec.openDetails(anchor, address, environment).also {
-                            it.render(environment.stateProvider(address))
-                        }
-                    }
                 }
             }
         }
@@ -470,18 +444,13 @@ internal open class NativeAncToggleMiLinkCardAdapter(
             rendering = true
             try {
                 entries.forEach { entry ->
-                    entry.details?.render(state)
                     val toggle = entry.toggle.get() ?: return@forEach
                     val value = entry.spec.render(state)
                     // Refresh label text every render (cached and live state
                     // share this path) so a label bound while resources were
                     // unreadable corrects itself instead of staying English.
                     (entry.label.get() as? TextView)?.let { label ->
-                        val text = if (entry.spec is MiLinkToggleDetailsSpec) {
-                            "${entry.spec.label} ›"
-                        } else {
-                            entry.spec.label
-                        }
+                        val text = entry.spec.label
                         if (label.text?.toString() != text) label.text = text
                     }
                     toggle.contentDescription = entry.spec.label
@@ -498,9 +467,6 @@ internal open class NativeAncToggleMiLinkCardAdapter(
         fun unbind() {
             entries.forEach { entry ->
                 entry.toggle.get()?.setOnCheckedChangeListener(null)
-                entry.label.get()?.setOnClickListener(null)
-                entry.details?.dismiss()
-                entry.details = null
             }
         }
 

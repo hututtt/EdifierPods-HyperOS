@@ -280,6 +280,7 @@ fun DebugSettingsScreen(
     onExportLogs: () -> Unit,
     onOpenAdapters: () -> Unit,
     onOpenForcedAdapters: () -> Unit,
+    onOpenPreview: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
     val preview = rememberNativePreviewAction()
@@ -299,6 +300,12 @@ fun DebugSettingsScreen(
                         title = stringResource(R.string.force_adapter),
                         detail = stringResource(R.string.force_adapter_summary),
                         onClick = onOpenForcedAdapters,
+                    )
+                    style.Divider()
+                    style.Link(
+                        title = stringResource(R.string.headset_art_preview),
+                        detail = stringResource(R.string.headset_art_preview_summary),
+                        onClick = onOpenPreview,
                     )
                     style.Divider()
                     style.Toggle(
@@ -672,7 +679,7 @@ private fun ActionPreference(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsList(
+internal fun SettingsList(
     style: UiStyle,
     title: String,
     state: LazyListState = rememberLazyListState(),
@@ -702,12 +709,12 @@ private fun UiStyle.Section(title: String) {
 }
 
 @Composable
-private fun UiStyle.Group(content: @Composable () -> Unit) {
+internal fun UiStyle.Group(content: @Composable () -> Unit) {
     if (this == UiStyle.MIUIX) MiuixGroup(content) else SettingsGroupCard(content)
 }
 
 @Composable
-private fun UiStyle.Divider() {
+internal fun UiStyle.Divider() {
     if (this == UiStyle.MATERIAL3) PreferenceDivider()
 }
 
@@ -729,7 +736,7 @@ private fun UiStyle.Link(title: String, detail: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun <T> UiStyle.Choice(
+internal fun <T> UiStyle.Choice(
     title: String, selected: T, choices: List<T>, label: (T) -> String, detail: String? = null, onSelected: (T) -> Unit,
 ) {
     if (this == UiStyle.MIUIX) MiuixChoice(title, detail, choices, selected, label, onSelected)

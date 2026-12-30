@@ -67,8 +67,8 @@ android {
         applicationId = "io.github.inoue.edifierpods.hyperos"
         minSdk = 35
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.2.0"
+        versionCode = 15
+        versionName = "1.2.1"
         // HyperOS phones are arm64; drop other ABIs (dexkit native libs) to slim the APK.
         ndk {
             abiFilters += "arm64-v8a"
@@ -130,6 +130,11 @@ android {
         disable += setOf("OldTargetApi", "ObsoleteSdkInt")
         warningsAsErrors = true
     }
+}
+
+// DexKit lint detector shares a static set across variants (upstream v5.100.0).
+tasks.configureEach {
+    if (name == "lintAnalyzeRelease") mustRunAfter("lintAnalyzeDebug")
 }
 
 androidComponents.onVariants { variant ->
