@@ -47,6 +47,7 @@
    `com.android.bluetooth`、`com.milink.service`、`com.xiaomi.bluetooth`；
    装了漫步者 App 再勾 `com.edifier.edifierconnect`、`com.edifier.edifierconnex`。
 3. 重启手机，或 root 终端重启进程：
+
    ```sh
    su -c 'killall com.milink.service com.milink.service:ui com.milink.service:core com.milink.service:audio'
    su -c 'killall com.xiaomi.bluetooth'; su -c 'killall com.android.bluetooth'
