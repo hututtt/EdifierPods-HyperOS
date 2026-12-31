@@ -13,6 +13,7 @@ edifier-evo-pro	左右耳电量、降噪、通透和抗风噪	贡献者实机抓
 edifier-fitclip-ultra	游戏模式、卡片完整显示、重连	合入后实测	-	a11aef0	https://github.com/silverpoetry/HyperEars/pull/59#issuecomment-5487564014
 edifier-fitbuds-turbo	左右耳电量、四种模式与游戏模式	原版实测，维护版卡片待复核	-	-	https://github.com/silverpoetry/HyperEars/pull/62
 edifier-fitbuds-turbo	盒电量	待确认	-	-	edifier-bes-protocol.md
+edifier-lolli-pro-5	左右耳与盒电量、降噪模式、空间音效	实机验证，双机接管待复核	小米 MIX Flip 2 / 澎湃 OS 4	-	https://github.com/hututtt/EdifierPods-HyperOS
 furina-endless-budsfeel	左右耳与盒电量、四种模式	实机记录	-	-	https://github.com/silverpoetry/HyperEars/commit/e34d7f1
 rose-luli-x-gatt	同地址端点连接、厂商 App 退避和恢复	维护版实测	-	f11a831	https://github.com/silverpoetry/HyperEars/pull/76#issuecomment-6385293269
 rose-luli-ultra-budsfeel	左右耳与盒电量、三态切换与回读	贡献者实测	Redmi K50 Pro / HyperOS 3	-	https://github.com/silverpoetry/HyperEars/pull/30

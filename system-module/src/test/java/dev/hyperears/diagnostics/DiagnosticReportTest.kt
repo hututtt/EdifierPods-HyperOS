@@ -14,18 +14,18 @@ class DiagnosticReportTest {
 
         assertTrue(rendered.contains("===== LSPosed module log ====="))
         assertTrue(rendered.contains("injected-process-entry"))
-        assertTrue(rendered.contains("===== HyperEars app log ====="))
+        assertTrue(rendered.contains("===== HyperEars app + hook key-event log ====="))
         assertTrue(rendered.contains("quick-action-entry"))
-        assertFalse(rendered.contains("No HyperEars entries were found."))
+        assertFalse(rendered.contains("No LSPosed entries could be read by the app."))
     }
 
     @Test
     fun renderExplainsRequiredLsposedSettingsWhenNoEntriesExist() {
         val rendered = report(lsposedLog = "", appLog = "").render()
 
-        assertTrue(rendered.contains("No HyperEars entries were found."))
-        assertTrue(rendered.contains("禁用详细日志"))
+        assertTrue(rendered.contains("No LSPosed entries could be read by the app."))
         assertTrue(rendered.contains("输出日志到守护进程"))
+        assertTrue(rendered.contains("No companion-app entries were recorded."))
     }
 
     private fun report(

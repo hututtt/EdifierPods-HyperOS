@@ -1,6 +1,7 @@
 package dev.hyperears.runtime
 
 import android.content.Context
+import androidx.core.content.edit
 import dev.hyperears.integration.DeviceFeatureSnapshot
 import dev.hyperears.integration.EarbudCapabilities
 import dev.hyperears.integration.FeatureStateTransport
@@ -51,16 +52,16 @@ internal class DeviceEvidenceCache(context: Context) {
     fun save(address: String, evidence: CachedDeviceEvidence) {
         val prefix = keyPrefix(address)
         runCatching {
-            preferences.edit()
-                .putString(prefix + KEY_ADAPTER, evidence.adapterId)
-                .putString(prefix + KEY_CAPABILITIES, encodeCapabilities(evidence.capabilities))
-                .putString(
+            preferences.edit {
+                putString(prefix + KEY_ADAPTER, evidence.adapterId)
+                putString(prefix + KEY_CAPABILITIES, encodeCapabilities(evidence.capabilities))
+                putString(
                     prefix + KEY_NOISE_MODES,
                     evidence.noiseModes.joinToString(",") { it.name },
                 )
-                .putString(prefix + KEY_FEATURES, FeatureStateTransport.encode(evidence.features))
-                .putLong(prefix + KEY_SAVED_AT, evidence.savedAtMillis)
-                .apply()
+                putString(prefix + KEY_FEATURES, FeatureStateTransport.encode(evidence.features))
+                putLong(prefix + KEY_SAVED_AT, evidence.savedAtMillis)
+            }
         }
     }
 

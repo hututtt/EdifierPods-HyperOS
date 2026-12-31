@@ -34,6 +34,7 @@ edifier-evo-pro	@edifier	@huazai_evo_pro	-	edifier-evo-pro	TWS	VERIFIED	LEFT_RIG
 edifier-headphones-family	@edifier	@w820_w830_w860_series	W820NB|W830NB|W860NB	edifier-headphones-family	HEADPHONES	FAMILY_PROBE	DEVICE	modes_wind	edifier-bes-protocol.md
 edifier-fitclip-ultra	@edifier	FitClip Ultra	-	edifier-fitclip-ultra	TWS	VERIFIED	COMPONENT	none_game_mode_supported	edifier-bes-protocol.md
 edifier-fitbuds-turbo	@edifier	FitBuds Turbo	-	edifier-fitbuds-turbo	TWS	ORIGINAL	LEFT_RIGHT	modes_wind_game	edifier-bes-protocol.md
+edifier-lolli-pro-5	@edifier	Lolli Pro 5	漫步者 Lolli Pro 5	edifier-lolli-pro-5	TWS	VERIFIED	COMPONENT	modes_wind_game	edifier-bes-protocol.md
 edifier-family	@edifier	@other_edifier_headsets	-	edifier-family	TWS	FAMILY_PROBE	DEVICE_OR_AGGREGATE	modes_wind	edifier-bes-protocol.md
 roseselsa-earfree-i5	@roseselsa	EARFREE i5	-	roseselsa-earfree-i5	TWS	PUBLIC_IMPLEMENTATION	COMPONENT	modes_wind	compatibility.md
 furina-endless-budsfeel	@roseselsa	Furina Endless Solo of Solitude	-	furina-endless-budsfeel	TWS	VERIFIED	COMPONENT	modes_wind	compatibility.md

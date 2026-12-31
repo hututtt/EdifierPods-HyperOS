@@ -27,25 +27,42 @@ internal object TestStrings : AppStrings {
     val translations = tables("strings.xml")
     val cards = tables("card_strings.xml")
 
-    private fun tables(file: String) = languages.associateWith { tag ->
-        val folder = when {
-            tag == "en" -> "values"
-            '-' in tag -> "values-b+" + tag.replace('-', '+')
-            else -> "values-$tag"
-        }
-        buildMap<String, String> {
-            val entries = parser.parse(File(dir, "$folder/$file")).documentElement.childNodes
+    private fun tables(file: String): Map<String, Map<String, String>> {
+        // translatable=false entries (e.g. app_name) only exist in the
+        // default table; Android serves that value in every locale.
+        val defaults = buildMap<String, String> {
+            val entries = parser.parse(File(dir, "values/$file")).documentElement.childNodes
             for (i in 0 until entries.length) {
                 val node = entries.item(i) as? Element ?: continue
-                val key = node.getAttribute("name")
-                if (node.tagName == "plurals") {
-                    val items = node.getElementsByTagName("item")
-                    for (j in 0 until items.length) {
-                        val item = items.item(j) as Element
-                        put(key + "." + item.getAttribute("quantity"), item.textContent)
+                if (node.tagName != "plurals" && node.getAttribute("translatable") == "false") {
+                    put(
+                        node.getAttribute("name"),
+                        node.textContent.removeSurrounding("\"").replace("\\n", "\n"),
+                    )
+                }
+            }
+        }
+        return languages.associateWith { tag ->
+            val folder = when {
+                tag == "en" -> "values"
+                '-' in tag -> "values-b+" + tag.replace('-', '+')
+                else -> "values-$tag"
+            }
+            buildMap<String, String> {
+                putAll(defaults)
+                val entries = parser.parse(File(dir, "$folder/$file")).documentElement.childNodes
+                for (i in 0 until entries.length) {
+                    val node = entries.item(i) as? Element ?: continue
+                    val key = node.getAttribute("name")
+                    if (node.tagName == "plurals") {
+                        val items = node.getElementsByTagName("item")
+                        for (j in 0 until items.length) {
+                            val item = items.item(j) as Element
+                            put(key + "." + item.getAttribute("quantity"), item.textContent)
+                        }
+                    } else if (node.getAttribute("translatable") != "false") {
+                        put(key, node.textContent.removeSurrounding("\"").replace("\\n", "\n"))
                     }
-                } else if (node.getAttribute("translatable") != "false") {
-                    put(key, node.textContent.removeSurrounding("\"").replace("\\n", "\n"))
                 }
             }
         }

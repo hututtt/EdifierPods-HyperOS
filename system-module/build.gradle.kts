@@ -127,7 +127,8 @@ android {
 
     lint {
         // Android 16 is the deliberate deployment target for the current HyperOS device.
-        disable += setOf("OldTargetApi", "ObsoleteSdkInt")
+        // Phone-only LSPosed module; arm64-v8a is the deliberate ABI.
+        disable += setOf("OldTargetApi", "ObsoleteSdkInt", "ChromeOsAbiSupport")
         warningsAsErrors = true
     }
 }

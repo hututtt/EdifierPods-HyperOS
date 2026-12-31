@@ -85,6 +85,7 @@
 | W820 / W830 / W860 系列 | 整机电量 | 降噪 / 关闭 / 通透 / 抗风噪 | [家族探测](edifier-bes-protocol.md) |
 | FitClip Ultra | 组件电量 | 无；支持游戏模式 | [实机验证](edifier-bes-protocol.md) |
 | FitBuds Turbo | 左右耳电量 | 降噪 / 关闭 / 通透 / 抗风噪；支持游戏模式 | [原版实测](edifier-bes-protocol.md) |
+| Lolli Pro 5 | 组件电量 | 降噪 / 关闭 / 通透 / 抗风噪；支持游戏模式 | [实机验证](edifier-bes-protocol.md) |
 | 其他 Edifier 耳机 | 整机或聚合 | 降噪 / 关闭 / 通透 / 抗风噪 | [家族探测](edifier-bes-protocol.md) |
 
 ## ROSESELSA / 弱水时砂
@@ -218,6 +219,7 @@
 | Bose | Noise Cancelling Headphones 700 | NC700 |
 | Bose | 其他 Bose BMAP 耳机 | Bose Hearphones、Bose ProFlight、Bose Hearphones II、Bose SoundSport、Bose SoundSport Pulse、Bose QuietControl 30、Bose SoundSport Free、Bose Sport Earbuds、Bose Sport Open Earbuds、Bose Ultra Open Earbuds |
 | Edifier / 漫步者 | W820 / W830 / W860 系列 | W820NB、W830NB、W860NB |
+| Edifier / 漫步者 | Lolli Pro 5 | 漫步者 Lolli Pro 5 |
 | NiceHCK / YuanDao | NiceHCK YuanDao OriG in | 原道 |
 | Dreame / TheAstro | Dreame Flo S2 | FloS2 |
 | Technics | 其他 EAH-AZ 系列 | EAH-AZ60、EAH-AZ60M2、EAH-AZ70、EAH-AZ100 |
@@ -257,6 +259,7 @@
 | FitClip Ultra | 游戏模式、卡片完整显示、重连 | 合入后实测 | — | [a11aef0](https://github.com/silverpoetry/HyperEars/commit/a11aef0) | [详情](https://github.com/silverpoetry/HyperEars/pull/59#issuecomment-5487564014) |
 | FitBuds Turbo | 左右耳电量、四种模式与游戏模式 | 原版实测，维护版卡片待复核 | — | — | [详情](https://github.com/silverpoetry/HyperEars/pull/62) |
 | FitBuds Turbo | 盒电量 | 待确认 | — | — | [详情](edifier-bes-protocol.md) |
+| Lolli Pro 5 | 左右耳与盒电量、降噪模式、空间音效 | 实机验证，双机接管待复核 | 小米 MIX Flip 2 / 澎湃 OS 4 | — | [详情](https://github.com/hututtt/EdifierPods-HyperOS) |
 | Furina Endless Solo of Solitude | 左右耳与盒电量、四种模式 | 实机记录 | — | — | [详情](https://github.com/silverpoetry/HyperEars/commit/e34d7f1) |
 | ROSE Ceramics X（琉璃 X） | 同地址端点连接、厂商 App 退避和恢复 | 维护版实测 | — | [f11a831](https://github.com/silverpoetry/HyperEars/commit/f11a831) | [详情](https://github.com/silverpoetry/HyperEars/pull/76#issuecomment-6385293269) |
 | ROSE Ceramics Ultra（琉璃 Ultra） | 左右耳与盒电量、三态切换与回读 | 贡献者实测 | Redmi K50 Pro / HyperOS 3 | — | [详情](https://github.com/silverpoetry/HyperEars/pull/30) |

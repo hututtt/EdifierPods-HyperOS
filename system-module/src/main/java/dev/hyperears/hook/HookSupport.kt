@@ -1,5 +1,6 @@
 package dev.hyperears.hook
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.util.Log
@@ -63,6 +64,9 @@ internal class HookParam(
         }
 }
 
+// The captured context is the host process's Application, which lives as
+// long as the hooked process itself; there is no shorter-lived context to leak.
+@SuppressLint("StaticFieldLeak")
 internal object ModuleLog {
     private const val ROOT_TAG = "HyperEars"
 
@@ -107,6 +111,7 @@ internal object ModuleLog {
         }
     }
 
+    @SuppressLint("PrivateApi") // ActivityThread.currentApplication in the hooked host process.
     private fun currentApplication(): Context? = runCatching {
         Class.forName("android.app.ActivityThread")
             .getMethod("currentApplication")
